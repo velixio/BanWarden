@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  MSIX manifest of BanWarden.
+
+  REPLACE BEFORE RELEASE (values from your Partner Center account,
+  Product management > Product identity):
+    Identity/@Name                    PLACEHOLDER-IDENTITY-NAME
+    Identity/@Publisher               CN=PLACEHOLDER-PUBLISHER
+    Properties/PublisherDisplayName   PLACEHOLDER-PUBLISHER-DISPLAY-NAME
+
+  build-msix.ps1 fills in Version and ProcessorArchitecture
+  (the values below are only defaults).
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
+  xmlns:desktop4="http://schemas.microsoft.com/appx/manifest/desktop/windows10/4"
+  xmlns:desktop6="http://schemas.microsoft.com/appx/manifest/desktop/windows10/6"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap uap5 desktop4 desktop6 rescap">
+
+  <Identity
+    Name="PLACEHOLDER-IDENTITY-NAME"
+    Publisher="CN=PLACEHOLDER-PUBLISHER"
+    Version="1.0.0.0"
+    ProcessorArchitecture="x64" />
+
+  <Properties>
+    <DisplayName>BanWarden</DisplayName>
+    <PublisherDisplayName>PLACEHOLDER-PUBLISHER-DISPLAY-NAME</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+    <Description>Reads the Windows event log for failed logins and blocks the attacking IP addresses in Windows Firewall.</Description>
+  </Properties>
+
+  <Dependencies>
+    <!-- 10.0.19041.0 = Windows 10 version 2004. The schema page for desktop6:Service says 1903, but the MSIX documentation says running packaged services starts with 2004, so the later one is used. -->
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="en-us" />
+  </Resources>
+
+  <Applications>
+    <!-- Command line tool. No Start menu entry; it is started from an
+         elevated terminal through the execution alias "banwarden.exe". -->
+    <Application Id="BanWarden"
+      Executable="banwarden.exe"
+      EntryPoint="Windows.FullTrustApplication"
+      desktop4:Subsystem="console"
+      desktop4:SupportsMultipleInstances="true">
+      <uap:VisualElements
+        DisplayName="BanWarden"
+        Description="Blocks IP addresses that brute force this computer."
+        BackgroundColor="transparent"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png"
+        AppListEntry="none">
+        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" />
+      </uap:VisualElements>
+
+      <Extensions>
+        <uap5:Extension Category="windows.appExecutionAlias"
+          Executable="banwarden.exe"
+          EntryPoint="Windows.FullTrustApplication">
+          <uap5:AppExecutionAlias desktop4:Subsystem="console">
+            <uap5:ExecutionAlias Alias="banwarden.exe" />
+          </uap5:AppExecutionAlias>
+        </uap5:Extension>
+
+        <!-- The Windows service, registered when the package is installed and
+             removed when it is uninstalled. LocalSystem is needed to read the
+             Security log and to change Windows Firewall. -->
+        <desktop6:Extension Category="windows.service"
+          Executable="banwarden.exe"
+          EntryPoint="Windows.FullTrustApplication">
+          <desktop6:Service Name="BanWarden" StartupType="auto" StartAccount="localSystem" />
+        </desktop6:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+    <!-- Restricted: need Microsoft approval for a Store submission.
+         A LocalSystem service needs both packagedServices and localSystemServices. -->
+    <rescap:Capability Name="packagedServices" />
+    <rescap:Capability Name="localSystemServices" />
+  </Capabilities>
+</Package>

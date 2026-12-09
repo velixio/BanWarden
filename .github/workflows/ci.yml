@@ -1,0 +1,250 @@
+name: CI
+
+# Runs only on the owner's self-hosted runners, the same way as VoiceStudioPro
+# (see docs/pro-self-hosted-ci.md there): no GitHub-hosted minutes.
+#
+#   build    automatic on every push to main and every PR, Linux runner.
+#            Unit tests, vet, and cross-compiles everything Windows needs.
+#   windows  manual. Real firewall, event log and service on the Windows runner.
+#   msix     manual, with "msix" ticked. Builds the MSIX packages with MakeAppx.
+#
+#   gh workflow run ci.yml --ref main                 # build + windows
+#   gh workflow run ci.yml --ref main -f msix=true    # also the MSIX packages
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      msix:
+        description: Build the MSIX packages (needs the Windows SDK on the Windows runner)
+        type: boolean
+        default: false
+      msix_install:
+        description: Also install the x64 MSIX on the runner and check the packaged service (adds and removes a test certificate)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Tests and build (Linux)
+    # Never run fork code on the owner's machine: same-repo branches only.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Format
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+
+      - name: Vet (Linux, Windows x64, Windows ARM64)
+        run: |
+          go vet ./...
+          GOOS=windows GOARCH=amd64 go vet ./...
+          GOOS=windows GOARCH=arm64 go vet ./...
+
+      - name: Unit tests
+        run: go test ./...
+
+      # The Windows runner needs neither Go nor a checkout: the exes and the
+      # integration test binary are cross-compiled here.
+      - name: Build for Windows
+        run: |
+          mkdir -p out/dist
+          GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o out/dist/banwarden.exe .
+          GOOS=windows GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o out/dist/banwarden-arm64.exe .
+          GOOS=windows GOARCH=amd64 go test -c -o out/banwarden-integration-test.exe .
+          cp -r packaging LICENSE-EvlWatcher out/
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: banwarden-windows
+          path: out/
+          if-no-files-found: error
+          retention-days: 14
+
+  windows:
+    name: Real firewall, event log and service (Windows)
+    if: github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: [self-hosted, Windows, X64]
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: banwarden-windows
+          path: bw
+
+      # Uses its own rule names (BanWardenTest-...), never the real ones.
+      - name: Integration tests
+        env:
+          BANWARDEN_INTEGRATION: "1"
+        run: |
+          .\bw\banwarden-integration-test.exe "-test.v" "-test.count=1" "-test.run=Integration"
+          if ($LASTEXITCODE -ne 0) { throw "integration tests failed with exit code $LASTEXITCODE" }
+
+      - name: Smoke test - scan
+        run: |
+          .\bw\dist\banwarden.exe version
+          .\bw\dist\banwarden.exe scan 5
+          if ($LASTEXITCODE -ne 0) { throw "scan failed with exit code $LASTEXITCODE" }
+          if (-not (Test-Path bw\dist\config.xml)) { throw "config.xml was not created next to the exe" }
+
+      - name: Smoke test - service install, ban, unban, uninstall
+        run: |
+          $ErrorActionPreference = "Stop"
+          if (Get-Service BanWarden -ErrorAction SilentlyContinue) {
+            throw "A BanWarden service is already installed on this runner. This test would replace it, so it stops here."
+          }
+          $exe = (Resolve-Path bw\dist\banwarden.exe).Path
+          # check every 5 seconds instead of 30 to keep the test short
+          $cfg = "bw\dist\config.xml"
+          (Get-Content -Raw $cfg) -replace '<CheckInterval>\s*30\s*</CheckInterval>', '<CheckInterval>5</CheckInterval>' |
+            Set-Content -NoNewline -Encoding utf8 $cfg
+
+          function Rule-Has([string]$ip) {
+            $out = netsh advfirewall firewall show rule name=BanWarden-001 | Out-String
+            return ($LASTEXITCODE -eq 0) -and ($out -match [regex]::Escape($ip) + '(/\d+)?([\s,]|$)')
+          }
+          function Wait-For([scriptblock]$cond, [string]$what) {
+            for ($i = 0; $i -lt 30; $i++) { if (& $cond) { return }; Start-Sleep -Seconds 2 }
+            throw "timeout waiting for: $what"
+          }
+
+          & $exe install
+          if ($LASTEXITCODE -ne 0) { throw "install failed" }
+          "installed" | Set-Content bw\service-installed.flag
+
+          & $exe status
+          if ((Get-Service BanWarden).Status -ne "Running") { throw "service not running" }
+
+          # 203.0.113.0/24 is reserved for documentation, nobody uses it
+          & $exe ban 203.0.113.99
+          Wait-For { Rule-Has "203.0.113.99" } "ban in firewall rule BanWarden-001"
+          & $exe status
+
+          & $exe unban 203.0.113.99
+          Wait-For { -not (Rule-Has "203.0.113.99") } "unban removed from firewall"
+
+          & $exe stop
+          if ((Get-Service BanWarden).Status -ne "Stopped") { throw "service did not stop" }
+          & $exe start
+          if ((Get-Service BanWarden).Status -ne "Running") { throw "service did not start again" }
+
+      # The runner is a real machine that stays: always take the test service
+      # and its firewall rules off again, also after a failure or a cancel.
+      - name: Remove the test service
+        if: always()
+        run: |
+          Get-Content bw\dist\banwarden.log -ErrorAction SilentlyContinue
+          if (Test-Path bw\service-installed.flag) {
+            & .\bw\dist\banwarden.exe uninstall
+            Start-Sleep -Seconds 3
+            if (Get-Service BanWarden -ErrorAction SilentlyContinue) { sc.exe delete BanWarden }
+            netsh advfirewall firewall show rule name=BanWarden-001 | Out-Null
+            if ($LASTEXITCODE -eq 0) { throw "firewall rule BanWarden-001 left after uninstall" }
+          }
+          $global:LASTEXITCODE = 0
+
+  # The packages use the PLACEHOLDER identity: for testing, not for the Store.
+  msix:
+    name: MSIX packages (Windows)
+    if: github.event_name == 'workflow_dispatch' && inputs.msix
+    needs: build
+    runs-on: [self-hosted, Windows, X64]
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: banwarden-windows
+          path: bw
+
+      # MakeAppx validates the manifest while packing.
+      - name: Package
+        run: |
+          $ErrorActionPreference = "Stop"
+          .\bw\packaging\msix\build-msix.ps1 -Arch x64 -Version 1.0.0.0 -AllowPlaceholders
+          .\bw\packaging\msix\build-msix.ps1 -Arch arm64 -Version 1.0.0.0 -AllowPlaceholders
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: banwarden-msix-test-packages
+          path: bw/dist/*.msix
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Install the package and check the packaged service
+        if: inputs.msix_install
+        run: |
+          $ErrorActionPreference = "Stop"
+          if (Get-Service BanWarden -ErrorAction SilentlyContinue) {
+            throw "A BanWarden service is already installed on this runner."
+          }
+          # throwaway certificate whose subject equals Identity/@Publisher
+          $cert = New-SelfSignedCertificate -Type Custom -Subject "CN=PLACEHOLDER-PUBLISHER" `
+            -KeyUsage DigitalSignature -FriendlyName "BanWarden CI test" `
+            -CertStoreLocation "Cert:\LocalMachine\My" -NotAfter (Get-Date).AddDays(2) `
+            -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3", "2.5.29.19={text}")
+          $cert.Thumbprint | Set-Content bw\test-cert.thumbprint
+          $pw = ConvertTo-SecureString -String "ci-test-only" -Force -AsPlainText
+          Export-PfxCertificate -Cert $cert -FilePath bw\ci-test.pfx -Password $pw | Out-Null
+          Export-Certificate -Cert $cert -FilePath bw\ci-test.cer | Out-Null
+          Import-Certificate -FilePath bw\ci-test.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+
+          .\bw\packaging\msix\build-msix.ps1 -Arch x64 -Version 1.0.0.0 -AllowPlaceholders `
+            -CertificatePath bw\ci-test.pfx -CertificatePassword $pw -TimestampUrl ""
+
+          "installing" | Set-Content bw\msix-installed.flag
+          Add-AppxPackage -Path bw\dist\BanWarden_1.0.0.0_x64.msix
+          $pkg = Get-AppxPackage -Name "PLACEHOLDER-IDENTITY-NAME"
+          if (-not $pkg) { throw "package is not installed" }
+          $pkg | Format-List Name, Version, InstallLocation
+
+          $running = $false
+          for ($i = 0; $i -lt 30; $i++) {
+            $svc = Get-Service BanWarden -ErrorAction SilentlyContinue
+            if ($svc -and $svc.Status -eq "Running") { $running = $true; break }
+            Start-Sleep -Seconds 2
+          }
+          sc.exe qc BanWarden
+          if (-not $running) { throw "the packaged service BanWarden is not running" }
+
+          # the service must write its files to ProgramData, the package folder is read-only
+          $data = Join-Path $env:ProgramData "BanWarden"
+          for ($i = 0; $i -lt 15 -and -not (Test-Path "$data\banwarden.log"); $i++) { Start-Sleep -Seconds 2 }
+          if (-not (Test-Path "$data\banwarden.log")) { throw "no banwarden.log in $data" }
+          if (-not (Test-Path "$data\config.xml")) { throw "no config.xml in $data" }
+          Get-Content "$data\banwarden.log"
+
+      - name: Remove the test package and certificate
+        if: always() && inputs.msix_install
+        run: |
+          if (Test-Path bw\msix-installed.flag) {
+            Get-AppxPackage -Name "PLACEHOLDER-IDENTITY-NAME" | Remove-AppxPackage
+            Get-AppxPackage -AllUsers -Name "PLACEHOLDER-IDENTITY-NAME" | Remove-AppxPackage -AllUsers
+          }
+          if (Test-Path bw\test-cert.thumbprint) {
+            $t = (Get-Content bw\test-cert.thumbprint).Trim()
+            Remove-Item "Cert:\LocalMachine\My\$t" -ErrorAction SilentlyContinue
+            Remove-Item "Cert:\LocalMachine\TrustedPeople\$t" -ErrorAction SilentlyContinue
+          }
+          Remove-Item bw\ci-test.pfx, bw\ci-test.cer -ErrorAction SilentlyContinue
+          $global:LASTEXITCODE = 0

@@ -1,0 +1,284 @@
+package core
+
+import (
+	"encoding/json"
+	"net/netip"
+	"os"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+)
+
+// Event is one Windows event log record.
+type Event struct {
+	Time time.Time
+	XML  string
+}
+
+// TempBan is a ban that is lifted automatically.
+type TempBan struct {
+	Until time.Time `json:"until"`
+	Rule  string    `json:"rule"`
+}
+
+// PermaBan is a ban that stays until someone removes it.
+type PermaBan struct {
+	Since  time.Time `json:"since"`
+	Reason string    `json:"reason"`
+}
+
+// State is everything that survives a restart. It is stored as state.json.
+type State struct {
+	Temp      map[netip.Addr]TempBan   `json:"temporary_bans"`
+	Perma     map[netip.Addr]PermaBan  `json:"permanent_bans"`
+	Strikes   map[netip.Addr]int       `json:"strikes"`
+	Forgotten map[netip.Addr]time.Time `json:"forgotten"`
+	// ConfigBans remembers which config.xml Banlist entries were already
+	// imported, so that an unban is not undone by the next config reload.
+	ConfigBans map[netip.Addr]bool `json:"config_bans_imported"`
+}
+
+func newState() *State {
+	return &State{
+		Temp:       map[netip.Addr]TempBan{},
+		Perma:      map[netip.Addr]PermaBan{},
+		Strikes:    map[netip.Addr]int{},
+		Forgotten:  map[netip.Addr]time.Time{},
+		ConfigBans: map[netip.Addr]bool{},
+	}
+}
+
+// Engine keeps the ban lists and decides who gets banned.
+type Engine struct {
+	State     *State
+	Whitelist *Whitelist
+	Logf      func(format string, args ...any)
+	dirty     bool
+}
+
+// NewEngine creates an engine with an empty state.
+func NewEngine(wl *Whitelist, logf func(string, ...any)) *Engine {
+	if logf == nil {
+		logf = func(string, ...any) {}
+	}
+	return &Engine{State: newState(), Whitelist: wl, Logf: logf}
+}
+
+// LoadState reads state.json. A missing file is not an error.
+func (e *Engine) LoadState(path string) error {
+	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	s := newState()
+	if err := json.Unmarshal(data, s); err != nil {
+		return err
+	}
+	// maps are nil when the key was missing in the file
+	fresh := newState()
+	if s.Temp == nil {
+		s.Temp = fresh.Temp
+	}
+	if s.Perma == nil {
+		s.Perma = fresh.Perma
+	}
+	if s.Strikes == nil {
+		s.Strikes = fresh.Strikes
+	}
+	if s.Forgotten == nil {
+		s.Forgotten = fresh.Forgotten
+	}
+	if s.ConfigBans == nil {
+		s.ConfigBans = fresh.ConfigBans
+	}
+	e.State = s
+	return nil
+}
+
+// SaveState writes state.json if something changed since the last save.
+func (e *Engine) SaveState(path string) error {
+	if !e.dirty {
+		return nil
+	}
+	data, err := json.MarshalIndent(e.State, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		return err
+	}
+	e.dirty = false
+	return nil
+}
+
+// ImportConfigBans adds the Banlist of config.xml to the permanent bans, once per address.
+func (e *Engine) ImportConfigBans(ips []netip.Addr, now time.Time) {
+	for _, ip := range ips {
+		if e.State.ConfigBans[ip] {
+			continue
+		}
+		e.State.ConfigBans[ip] = true
+		e.dirty = true
+		if _, ok := e.State.Perma[ip]; !ok {
+			e.State.Perma[ip] = PermaBan{Since: now, Reason: "config.xml"}
+		}
+	}
+}
+
+// Process feeds the events of one rule into the engine. The events must
+// already be limited to the time window of the rule.
+func (e *Engine) Process(t *Task, events []Event, now time.Time) {
+	counts := map[netip.Addr]int{}
+	for _, ev := range events {
+		ip, ok := t.ExtractIP(ev.XML)
+		if !ok {
+			continue
+		}
+		if forgotAt, ok := e.State.Forgotten[ip]; ok && !ev.Time.After(forgotAt) {
+			continue // manually unbanned after this event happened
+		}
+		counts[ip]++
+	}
+
+	for ip, n := range counts {
+		if n < t.TriggerCount {
+			continue
+		}
+		if e.Whitelist.Contains(ip) {
+			continue
+		}
+		if _, ok := e.State.Perma[ip]; ok {
+			continue
+		}
+		if _, ok := e.State.Temp[ip]; ok {
+			continue
+		}
+		e.State.Strikes[ip]++
+		strikes := e.State.Strikes[ip]
+		e.dirty = true
+		if t.PermaBanCount >= 0 && strikes >= t.PermaBanCount {
+			e.State.Perma[ip] = PermaBan{Since: now, Reason: t.Name}
+			delete(e.State.Strikes, ip)
+			e.Logf("BAN permanent %s (rule %s, %d hits, strike %d)", ip, t.Name, n, strikes)
+			continue
+		}
+		until := now.Add(time.Duration(t.LockTime) * time.Second)
+		e.State.Temp[ip] = TempBan{Until: until, Rule: t.Name}
+		e.Logf("BAN temporary %s until %s (rule %s, %d hits, strike %d)",
+			ip, until.Format("15:04:05"), t.Name, n, strikes)
+	}
+}
+
+// Expire lifts temporary bans that ran out.
+func (e *Engine) Expire(now time.Time) {
+	for ip, b := range e.State.Temp {
+		if !now.Before(b.Until) {
+			delete(e.State.Temp, ip)
+			e.dirty = true
+			e.Logf("UNBAN %s (temporary ban expired)", ip)
+		}
+	}
+	for ip, at := range e.State.Forgotten {
+		if now.Sub(at) > time.Hour {
+			delete(e.State.Forgotten, ip)
+			e.dirty = true
+		}
+	}
+}
+
+// Ban adds a permanent ban by hand.
+func (e *Engine) Ban(ip netip.Addr, now time.Time) {
+	delete(e.State.Temp, ip)
+	e.State.Perma[ip] = PermaBan{Since: now, Reason: "manual"}
+	e.dirty = true
+	e.Logf("BAN permanent %s (manual)", ip)
+}
+
+// Unban removes every ban of the address and ignores its past events.
+func (e *Engine) Unban(ip netip.Addr, now time.Time) {
+	delete(e.State.Temp, ip)
+	delete(e.State.Perma, ip)
+	delete(e.State.Strikes, ip)
+	e.State.Forgotten[ip] = now
+	e.dirty = true
+	e.Logf("UNBAN %s (manual)", ip)
+}
+
+// BanList returns every address that must be blocked right now, sorted.
+func (e *Engine) BanList() []netip.Addr {
+	seen := map[netip.Addr]bool{}
+	var out []netip.Addr
+	add := func(ip netip.Addr) {
+		if seen[ip] || e.Whitelist.Contains(ip) || ip.IsUnspecified() || ip.IsLoopback() {
+			return
+		}
+		seen[ip] = true
+		out = append(out, ip)
+	}
+	for ip := range e.State.Temp {
+		add(ip)
+	}
+	for ip := range e.State.Perma {
+		add(ip)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Less(out[j]) })
+	return out
+}
+
+// Chunk splits the ban list into comma separated strings of at most size
+// addresses. One Windows firewall rule cannot hold an unlimited list.
+func Chunk(ips []netip.Addr, size int) []string {
+	var out []string
+	for len(ips) > 0 {
+		n := size
+		if len(ips) < n {
+			n = len(ips)
+		}
+		parts := make([]string, n)
+		for i, ip := range ips[:n] {
+			parts[i] = ip.String()
+		}
+		out = append(out, strings.Join(parts, ","))
+		ips = ips[n:]
+	}
+	return out
+}
+
+// MaxInWindow returns the highest number of timestamps that fall into any
+// window of the given length. It is used by the scan report.
+func MaxInWindow(times []time.Time, window time.Duration) int {
+	sort.Slice(times, func(i, j int) bool { return times[i].Before(times[j]) })
+	best, lo := 0, 0
+	for hi := range times {
+		for times[hi].Sub(times[lo]) > window {
+			lo++
+		}
+		if hi-lo+1 > best {
+			best = hi - lo + 1
+		}
+	}
+	return best
+}
+
+var systemTimeRe = regexp.MustCompile(`SystemTime=['"]([^'"]+)['"]`)
+
+// EventTime extracts the creation time from an event XML.
+func EventTime(eventXML string) (time.Time, bool) {
+	m := systemTimeRe.FindStringSubmatch(eventXML)
+	if m == nil {
+		return time.Time{}, false
+	}
+	t, err := time.Parse(time.RFC3339Nano, m[1])
+	if err != nil {
+		return time.Time{}, false
+	}
+	return t, true
+}

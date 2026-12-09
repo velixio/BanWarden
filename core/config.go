@@ -1,0 +1,247 @@
+// Package core holds the platform independent logic: configuration,
+// rule matching and ban bookkeeping. It is testable on any OS.
+package core
+
+import (
+	_ "embed"
+	"encoding/xml"
+	"fmt"
+	"net/netip"
+	"os"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+// DefaultConfigXML is the rule set shipped with EvlWatcher 2.1.62 (MIT licence).
+//
+//go:embed config.xml
+var DefaultConfigXML []byte
+
+// Task is one detection rule: which logs to read and how to find an attacker IP.
+type Task struct {
+	Name          string
+	Active        bool
+	LockTime      int // seconds a temporary ban lasts
+	OnlyNew       bool
+	EventAge      int // seconds of history that are inspected
+	TriggerCount  int // matches inside EventAge that cause a ban
+	PermaBanCount int // temporary bans until the ban is permanent, negative = never
+	EventPaths    []string
+	Boosters      []string
+	Regex         *regexp.Regexp
+}
+
+// Config is the parsed config.xml.
+type Config struct {
+	LogLevel      string
+	CheckInterval int // seconds between scans
+	Whitelist     *Whitelist
+	Banlist       []netip.Addr // permanent bans listed in config.xml
+	Tasks         []*Task
+	Warnings      []string // rules that were skipped, with the reason
+}
+
+type xmlConfig struct {
+	Global struct {
+		LogLevel      string `xml:"LogLevel"`
+		CheckInterval string `xml:"CheckInterval"`
+		WhiteList     string `xml:"WhiteList"`
+		Banlist       string `xml:"Banlist"`
+	} `xml:"Global"`
+	Tasks []xmlTask `xml:"Tasks>Task"`
+}
+
+type xmlTask struct {
+	Name          string   `xml:"Name,attr"`
+	Active        string   `xml:"Active,attr"`
+	LockTime      string   `xml:"LockTime"`
+	OnlyNew       string   `xml:"OnlyNew"`
+	EventAge      string   `xml:"EventAge"`
+	TriggerCount  string   `xml:"TriggerCount"`
+	PermaBanCount string   `xml:"PermaBanCount"`
+	EventPath     string   `xml:"EventPath"`
+	Boosters      []string `xml:"RegexBoosters>Booster"`
+	Regex         string   `xml:"Regex"`
+}
+
+// LoadConfig reads and parses a config.xml file.
+func LoadConfig(path string) (*Config, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return ParseConfig(data)
+}
+
+// ParseConfig parses config.xml content. A broken rule does not fail the
+// whole file: it is skipped and reported in Config.Warnings.
+func ParseConfig(data []byte) (*Config, error) {
+	data = []byte(strings.TrimPrefix(string(data), "\ufeff"))
+	var x xmlConfig
+	if err := xml.Unmarshal(data, &x); err != nil {
+		return nil, fmt.Errorf("config.xml is not valid XML: %w", err)
+	}
+
+	c := &Config{
+		LogLevel:      strings.TrimSpace(x.Global.LogLevel),
+		CheckInterval: atoiDefault(x.Global.CheckInterval, 30),
+	}
+	if c.CheckInterval < 5 {
+		c.CheckInterval = 5
+	}
+
+	var patterns []string
+	for _, p := range strings.Split(x.Global.WhiteList, ";") {
+		if p = strings.TrimSpace(p); p != "" {
+			patterns = append(patterns, p)
+		}
+	}
+	wl, bad := NewWhitelist(patterns)
+	c.Whitelist = wl
+	for _, b := range bad {
+		c.Warnings = append(c.Warnings, "whitelist entry ignored: "+b)
+	}
+
+	for _, s := range strings.Split(x.Global.Banlist, ";") {
+		if s = strings.TrimSpace(s); s == "" {
+			continue
+		}
+		ip, err := netip.ParseAddr(s)
+		if err != nil {
+			c.Warnings = append(c.Warnings, "ban list entry ignored: "+s)
+			continue
+		}
+		c.Banlist = append(c.Banlist, ip.Unmap())
+	}
+
+	for _, xt := range x.Tasks {
+		t, err := xt.toTask()
+		if err != nil {
+			c.Warnings = append(c.Warnings, fmt.Sprintf("rule %q skipped: %v", xt.Name, err))
+			continue
+		}
+		c.Tasks = append(c.Tasks, t)
+	}
+	return c, nil
+}
+
+func (xt xmlTask) toTask() (*Task, error) {
+	if strings.TrimSpace(xt.Name) == "" {
+		return nil, fmt.Errorf("rule has no Name")
+	}
+	t := &Task{
+		Name:          strings.TrimSpace(xt.Name),
+		Active:        strings.EqualFold(strings.TrimSpace(xt.Active), "true"),
+		LockTime:      atoiDefault(xt.LockTime, 3600),
+		OnlyNew:       strings.EqualFold(strings.TrimSpace(xt.OnlyNew), "true"),
+		EventAge:      atoiDefault(xt.EventAge, 120),
+		TriggerCount:  atoiDefault(xt.TriggerCount, 5),
+		PermaBanCount: atoiDefault(xt.PermaBanCount, 3),
+	}
+	for _, p := range strings.Split(xt.EventPath, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			t.EventPaths = append(t.EventPaths, p)
+		}
+	}
+	if len(t.EventPaths) == 0 {
+		return nil, fmt.Errorf("no EventPath")
+	}
+	for _, b := range xt.Boosters {
+		if b = strings.TrimSpace(b); b != "" {
+			t.Boosters = append(t.Boosters, b)
+		}
+	}
+	re, err := regexp.Compile(strings.TrimSpace(xt.Regex))
+	if err != nil {
+		return nil, fmt.Errorf("regex not supported: %v", err)
+	}
+	if re.NumSubexp() != 1 {
+		return nil, fmt.Errorf("regex must have exactly one capture group (the IP), it has %d", re.NumSubexp())
+	}
+	t.Regex = re
+	return t, nil
+}
+
+func atoiDefault(s string, def int) int {
+	n, err := strconv.Atoi(strings.TrimSpace(s))
+	if err != nil {
+		return def
+	}
+	return n
+}
+
+// ExtractIP returns the attacker IP from an event XML if this rule matches it.
+func (t *Task) ExtractIP(eventXML string) (netip.Addr, bool) {
+	for _, b := range t.Boosters {
+		if !strings.Contains(eventXML, b) {
+			return netip.Addr{}, false
+		}
+	}
+	m := t.Regex.FindStringSubmatch(eventXML)
+	if len(m) != 2 {
+		return netip.Addr{}, false
+	}
+	ip, err := netip.ParseAddr(strings.TrimSpace(m[1]))
+	if err != nil {
+		return netip.Addr{}, false
+	}
+	ip = ip.Unmap().WithZone("")
+	if ip.IsUnspecified() || ip.IsLoopback() {
+		return netip.Addr{}, false
+	}
+	return ip, true
+}
+
+// Whitelist decides which addresses must never be banned. Entries are either
+// wildcard patterns ("192.168.*"), single addresses or CIDR ranges ("10.0.0.0/8").
+type Whitelist struct {
+	patterns []*regexp.Regexp
+	prefixes []netip.Prefix
+}
+
+// NewWhitelist builds a whitelist and returns the entries it could not use.
+func NewWhitelist(entries []string) (*Whitelist, []string) {
+	w := &Whitelist{}
+	var bad []string
+	for _, e := range entries {
+		if strings.Contains(e, "/") {
+			p, err := netip.ParsePrefix(e)
+			if err != nil {
+				bad = append(bad, e)
+				continue
+			}
+			w.prefixes = append(w.prefixes, p.Masked())
+			continue
+		}
+		expr := regexp.QuoteMeta(e)
+		expr = strings.ReplaceAll(expr, `\*`, ".*")
+		expr = strings.ReplaceAll(expr, `\?`, ".")
+		re, err := regexp.Compile("^" + expr + "$")
+		if err != nil {
+			bad = append(bad, e)
+			continue
+		}
+		w.patterns = append(w.patterns, re)
+	}
+	return w, bad
+}
+
+// Contains reports whether the address is whitelisted.
+func (w *Whitelist) Contains(ip netip.Addr) bool {
+	if w == nil {
+		return false
+	}
+	for _, p := range w.prefixes {
+		if p.Contains(ip) {
+			return true
+		}
+	}
+	s := ip.String()
+	for _, re := range w.patterns {
+		if re.MatchString(s) {
+			return true
+		}
+	}
+	return false
+}
