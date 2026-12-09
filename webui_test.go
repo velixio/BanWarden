@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestWebUI(t *testing.T) {
@@ -21,7 +23,12 @@ func TestWebUI(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "banwarden.log"), []byte("first\nsecond\n"), 0o644)
 
 	woken := 0
-	ui := &webUI{dir: dir, port: 7878, wake: func() { woken++ }}
+	seen := newAttemptLog()
+	for i := 0; i < 4; i++ {
+		seen.add("BlockSSHFailedLogins", netip.MustParseAddr("203.0.113.5"), time.Now().Add(-time.Duration(i)*time.Minute))
+	}
+	seen.add("BlockSMBBruters", netip.MustParseAddr("198.51.100.9"), time.Now().Add(-10*time.Minute))
+	ui := &webUI{dir: dir, port: 7878, wake: func() { woken++ }, attempts: seen}
 	h := ui.handler()
 	do := func(method, path, host, body string, hdr map[string]string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
@@ -59,6 +66,10 @@ func TestWebUI(t *testing.T) {
 	}
 	if len(st.Rules) == 0 || len(st.Whitelist) == 0 || st.CheckInterval != 30 {
 		t.Fatalf("config part: %d rules, whitelist %v, interval %d", len(st.Rules), st.Whitelist, st.CheckInterval)
+	}
+	if len(st.Attempts) != 2 || st.Attempts[0].IP != "203.0.113.5" || st.Attempts[0].Count != 4 || st.Attempts[0].Type != "SSH" ||
+		st.Attempts[0].State != "banned" || st.Attempts[1].State != "watching" || st.Attempts[1].Type != "File sharing (SMB)" {
+		t.Fatalf("attempts: %+v", st.Attempts)
 	}
 	if len(st.Log) != 2 || st.Log[0] != "second" {
 		t.Fatalf("log must be newest first: %v", st.Log)

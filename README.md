@@ -77,8 +77,15 @@ BanWarden turns the pf firewall on if it is off. The data folder is
 
 ## Web UI
 
-The service has a small web page with the current bans, the rules, the
-whitelist and the log, and buttons to ban, unban and change the whitelist. Open it with:
+The service has a small web page with these tabs:
+
+- **Bans**: temporary and permanent bans, ban and unban an address.
+- **Activity**: the failed login attempts of the last 24 hours per address
+  and type (Remote Desktop, SMB, SSH, SQL Server, ...), also for addresses
+  that are not banned yet, with buttons to ban or whitelist them. The list
+  is kept in memory and starts empty when the service starts.
+- **Whitelist**: add and remove entries.
+- **Rules** and **Log**: read-only. Open it with:
 
 ```
 banwarden ui

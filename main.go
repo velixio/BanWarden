@@ -143,6 +143,8 @@ type app struct {
 	logErr   map[string]string    // last error per log, to report each problem once
 	cycle    int
 
+	attempts *attemptLog // what the rules found, for the web UI
+
 	logMu sync.Mutex
 	wake  chan struct{} // the web UI asks for a check right now
 }
@@ -159,6 +161,7 @@ func newApp(interactive bool) (*app, error) {
 		lastSeen:    map[string]time.Time{},
 		logErr:      map[string]string{},
 		wake:        make(chan struct{}, 1),
+		attempts:    newAttemptLog(),
 	}
 	if dirErr != nil {
 		a.logf("data folder: %v", dirErr)
@@ -312,11 +315,17 @@ func (a *app) runCycle(now time.Time) {
 			continue
 		}
 		if mine := core.SelectEvents(t, events, a.lastSeen, a.started, now); len(mine) > 0 {
+			for _, ev := range mine {
+				if ip, ok := t.ExtractIP(ev.XML); ok {
+					a.attempts.add(t.Name, ip, ev.Time)
+				}
+			}
 			a.eng.Process(t, mine, now)
 		}
 	}
 	core.UpdateLastSeen(a.lastSeen, events)
 
+	a.attempts.prune(now)
 	a.eng.Expire(now)
 	if err := a.eng.SaveState(a.path("state.json")); err != nil {
 		a.logf("cannot save state.json: %v", err)

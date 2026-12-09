@@ -35,9 +35,10 @@ const logTailBytes = 24 << 10
 var webPage []byte
 
 type webUI struct {
-	dir  string
-	port int
-	wake func() // asks the service to run a check now
+	dir      string
+	port     int
+	wake     func()      // asks the service to run a check now
+	attempts *attemptLog // shared with the service, has its own lock
 }
 
 // startWeb starts the web UI if it is enabled. Problems are logged and do
@@ -52,7 +53,7 @@ func (a *app) startWeb(ctx context.Context) {
 		a.logf("web UI not started: %v (change <WebPort> in config.xml)", err)
 		return
 	}
-	ui := &webUI{dir: a.dir, port: port, wake: a.wakeUp}
+	ui := &webUI{dir: a.dir, port: port, wake: a.wakeUp, attempts: a.attempts}
 	srv := &http.Server{Handler: ui.handler(), ReadHeaderTimeout: 10 * time.Second}
 	go srv.Serve(ln)
 	go func() {
@@ -105,6 +106,7 @@ type webBan struct {
 
 type webRule struct {
 	Name     string   `json:"name"`
+	Type     string   `json:"type"`
 	Active   bool     `json:"active"`
 	Trigger  int      `json:"trigger"`
 	Age      int      `json:"age"`
@@ -114,18 +116,19 @@ type webRule struct {
 }
 
 type webStatus struct {
-	Version       string    `json:"version"`
-	System        string    `json:"system"`
-	DataDir       string    `json:"dataDir"`
-	Now           time.Time `json:"now"`
-	CheckInterval int       `json:"checkInterval"`
-	ConfigError   string    `json:"configError,omitempty"`
-	Whitelist     []string  `json:"whitelist"`
-	Temp          []webBan  `json:"temp"`
-	Perma         []webBan  `json:"perma"`
-	Pending       []string  `json:"pending"`
-	Rules         []webRule `json:"rules"`
-	Log           []string  `json:"log"`
+	Version       string         `json:"version"`
+	System        string         `json:"system"`
+	DataDir       string         `json:"dataDir"`
+	Now           time.Time      `json:"now"`
+	CheckInterval int            `json:"checkInterval"`
+	ConfigError   string         `json:"configError,omitempty"`
+	Whitelist     []string       `json:"whitelist"`
+	Temp          []webBan       `json:"temp"`
+	Perma         []webBan       `json:"perma"`
+	Pending       []string       `json:"pending"`
+	Rules         []webRule      `json:"rules"`
+	Log           []string       `json:"log"`
+	Attempts      []attemptGroup `json:"attempts"`
 }
 
 func (ui *webUI) status(w http.ResponseWriter, _ *http.Request) {
@@ -135,13 +138,14 @@ func (ui *webUI) status(w http.ResponseWriter, _ *http.Request) {
 		Whitelist: []string{}, Temp: []webBan{}, Perma: []webBan{}, Pending: []string{}, Rules: []webRule{},
 	}
 
-	if cfg, err := core.LoadConfig(filepath.Join(ui.dir, "config.xml")); err != nil {
+	cfg, err := core.LoadConfig(filepath.Join(ui.dir, "config.xml"))
+	if err != nil {
 		st.ConfigError = err.Error()
 	} else {
 		st.CheckInterval = cfg.CheckInterval
 		st.Whitelist = cfg.WhitelistEntries
 		for _, t := range cfg.Tasks {
-			st.Rules = append(st.Rules, webRule{t.Name, t.Active, t.TriggerCount, t.EventAge, t.LockTime, t.PermaBanCount, t.EventPaths})
+			st.Rules = append(st.Rules, webRule{t.Name, attemptType(t.Name), t.Active, t.TriggerCount, t.EventAge, t.LockTime, t.PermaBanCount, t.EventPaths})
 		}
 	}
 
@@ -164,6 +168,22 @@ func (ui *webUI) status(w http.ResponseWriter, _ *http.Request) {
 			for _, r := range core.ParseRequests(string(data)) {
 				st.Pending = append(st.Pending, r.Action+" "+r.IP.String())
 			}
+		}
+	}
+
+	st.Attempts = ui.attempts.groups(now, 500)
+	for i := range st.Attempts {
+		g := &st.Attempts[i]
+		ip, _ := netip.ParseAddr(g.IP)
+		_, temp := eng.State.Temp[ip]
+		_, perma := eng.State.Perma[ip]
+		switch {
+		case cfg != nil && cfg.Whitelist.Contains(ip):
+			g.State = "whitelisted"
+		case perma || (temp && eng.State.Temp[ip].Until.After(now)):
+			g.State = "banned"
+		default:
+			g.State = "watching"
 		}
 	}
 
