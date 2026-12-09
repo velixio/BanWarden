@@ -177,7 +177,7 @@ jobs:
     name: EXE installer and MSI (Windows)
     if: github.event_name == 'workflow_dispatch'
     needs: [build, windows]
-    runs-on: [self-hosted, Windows, X64]
+    runs-on: zoomies-velixio-windows
     timeout-minutes: 20
     defaults:
       run:
