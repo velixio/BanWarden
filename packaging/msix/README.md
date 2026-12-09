@@ -14,8 +14,8 @@ registers the Windows service.
 ## Prerequisites
 
 - Windows 10 or 11 with the Windows SDK (for `MakeAppx.exe` and `SignTool.exe`).
-- The exe built first, see "Build" in the main README (`dist\banwarden.exe`
-  or `dist\banwarden-arm64.exe`).
+- The exe built first, see "Build" in the main README (`bin\banwarden.exe`
+  or `bin\banwarden-arm64.exe`).
 - The package installs on Windows 10 version 2004 (build 19041) or later,
   the first version that supports packaged services.
 

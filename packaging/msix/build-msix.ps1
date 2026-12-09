@@ -25,7 +25,7 @@ param(
     [ValidatePattern('^\d+\.\d+\.\d+\.\d+$')]
     [string]$Version = "1.0.0.0",
 
-    # the exe to package; default dist\banwarden.exe or dist\banwarden-arm64.exe
+    # the exe to package; default bin\banwarden.exe or bin\banwarden-arm64.exe
     [string]$Exe,
 
     # output .msix; default dist\BanWarden_<Version>_<Arch>.msix
@@ -46,7 +46,7 @@ $root = Resolve-Path (Join-Path $here "..\..")
 $dist = Join-Path $root "dist"
 
 if (-not $Exe) {
-    $Exe = if ($Arch -eq "arm64") { Join-Path $dist "banwarden-arm64.exe" } else { Join-Path $dist "banwarden.exe" }
+    $Exe = if ($Arch -eq "arm64") { Join-Path $root "bin\banwarden-arm64.exe" } else { Join-Path $root "bin\banwarden.exe" }
 }
 if (-not (Test-Path $Exe)) { throw "exe not found: $Exe (build it first)" }
 if (-not $Out) { $Out = Join-Path $dist "BanWarden_${Version}_${Arch}.msix" }

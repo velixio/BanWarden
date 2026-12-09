@@ -1,3 +1,4 @@
 dist/
 *.pfx
 *.cer
+bin/

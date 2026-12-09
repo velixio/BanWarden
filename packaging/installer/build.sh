@@ -20,8 +20,8 @@ for tool in go makensis wixl; do
 done
 
 dist="$root/dist"
-mkdir -p "$dist"
-exe="$dist/banwarden.exe"
+mkdir -p "$dist" "$root/bin"
+exe="$root/bin/banwarden.exe"
 setup="$dist/BanWarden-$version-x64-setup.exe"
 msi="$dist/BanWarden-$version-x64.msi"
 

@@ -1,12 +1,13 @@
 # BanWarden is a Windows program. This Makefile works on Linux (cross-compile)
 # and on Windows (GNU make with cmd.exe or sh).
 #
-#   make build       exes for x64 and arm64 into dist/
+#   make build       exes for x64 and arm64 into bin/
 #   make installers  EXE installer and MSI into dist/ (Linux only; needs nsis and wixl)
 #   make test        gofmt check, vet and unit tests
 #   make kill        stop BanWarden processes started from this folder
-#   make clean       kill, then remove dist/ and test binaries
+#   make clean       kill, then remove bin/, dist/ and test binaries
 
+BIN     := bin
 DIST    := dist
 LDFLAGS := -s -w
 GOBUILD := go build -trimpath -ldflags "$(LDFLAGS)"
@@ -14,7 +15,7 @@ GOBUILD := go build -trimpath -ldflags "$(LDFLAGS)"
 .PHONY: build build-amd64 build-arm64 installers test fmt-check kill clean
 
 # Target-specific exports instead of "GOOS=windows go build", which cmd.exe
-# does not understand. go build creates dist/ itself.
+# does not understand. go build creates bin/ itself.
 build-amd64 build-arm64: export GOOS := windows
 build-amd64: export GOARCH := amd64
 build-arm64: export GOARCH := arm64
@@ -22,10 +23,10 @@ build-arm64: export GOARCH := arm64
 build: build-amd64 build-arm64
 
 build-amd64:
-	$(GOBUILD) -o $(DIST)/banwarden.exe .
+	$(GOBUILD) -o $(BIN)/banwarden.exe .
 
 build-arm64:
-	$(GOBUILD) -o $(DIST)/banwarden-arm64.exe .
+	$(GOBUILD) -o $(BIN)/banwarden-arm64.exe .
 
 test: fmt-check
 	go vet ./...
@@ -48,7 +49,7 @@ kill:
 	@$(PS) "$$p = @(Get-Process banwarden* -ErrorAction SilentlyContinue | Where-Object { $$_.Path -and $$_.Path.StartsWith((Get-Location).Path, 'OrdinalIgnoreCase') }); if ($$p) { $$p | Stop-Process -Force; 'stopped' } else { 'nothing running' }"
 
 clean: kill
-	@$(PS) "Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $(DIST), banwarden, banwarden-integration-test.exe, *.test; exit 0"
+	@$(PS) "Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $(BIN), $(DIST), banwarden, banwarden-integration-test.exe, *.test; exit 0"
 
 else
 # ---- Linux / macOS -------------------------------------------------------
@@ -65,7 +66,7 @@ kill:
 	@pkill -f "[/]$(patsubst /%,%,$(CURDIR))/" 2>/dev/null && echo "stopped" || echo "nothing running"
 
 clean: kill
-	rm -rf $(DIST)
+	rm -rf $(BIN) $(DIST)
 	rm -f banwarden banwarden-integration-test.exe *.test
 
 endif

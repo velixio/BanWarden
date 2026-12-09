@@ -22,7 +22,7 @@ packaging/installer/build.sh        # version from main_windows.go
 packaging/installer/build.sh 1.2.0  # or a given version
 ```
 
-The files are written to `dist/`. CI builds them on every push (job `build`)
+The installers are written to `dist/`, the plain exe to `bin/`. CI builds them on every push (job `build`)
 and the manual `installers` job installs and removes both on the Windows runner.
 
 ## Behaviour

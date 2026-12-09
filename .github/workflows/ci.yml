@@ -73,9 +73,10 @@ jobs:
       - name: Build for Windows (exe, EXE installer, MSI)
         run: |
           packaging/installer/build.sh
-          GOOS=windows GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o dist/banwarden-arm64.exe .
+          GOOS=windows GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o bin/banwarden-arm64.exe .
           mkdir -p out
           cp -r dist out/dist
+          cp -r bin out/bin
           GOOS=windows GOARCH=amd64 go test -c -o out/banwarden-integration-test.exe .
           cp -r packaging LICENSE-EvlWatcher out/
 
@@ -111,10 +112,10 @@ jobs:
 
       - name: Smoke test - scan
         run: |
-          .\bw\dist\banwarden.exe version
-          .\bw\dist\banwarden.exe scan 5
+          .\bw\bin\banwarden.exe version
+          .\bw\bin\banwarden.exe scan 5
           if ($LASTEXITCODE -ne 0) { throw "scan failed with exit code $LASTEXITCODE" }
-          if (-not (Test-Path bw\dist\config.xml)) { throw "config.xml was not created next to the exe" }
+          if (-not (Test-Path bw\bin\config.xml)) { throw "config.xml was not created next to the exe" }
 
       - name: Smoke test - service install, ban, unban, uninstall
         run: |
@@ -122,9 +123,9 @@ jobs:
           if (Get-Service BanWarden -ErrorAction SilentlyContinue) {
             throw "A BanWarden service is already installed on this runner. This test would replace it, so it stops here."
           }
-          $exe = (Resolve-Path bw\dist\banwarden.exe).Path
+          $exe = (Resolve-Path bw\bin\banwarden.exe).Path
           # check every 5 seconds instead of 30 to keep the test short
-          $cfg = "bw\dist\config.xml"
+          $cfg = "bw\bin\config.xml"
           (Get-Content -Raw $cfg) -replace '<CheckInterval>\s*30\s*</CheckInterval>', '<CheckInterval>5</CheckInterval>' |
             Set-Content -NoNewline -Encoding utf8 $cfg
 
@@ -162,9 +163,9 @@ jobs:
       - name: Remove the test service
         if: always()
         run: |
-          Get-Content bw\dist\banwarden.log -ErrorAction SilentlyContinue
+          Get-Content bw\bin\banwarden.log -ErrorAction SilentlyContinue
           if (Test-Path bw\service-installed.flag) {
-            & .\bw\dist\banwarden.exe uninstall
+            & .\bw\bin\banwarden.exe uninstall
             Start-Sleep -Seconds 3
             if (Get-Service BanWarden -ErrorAction SilentlyContinue) { sc.exe delete BanWarden }
             netsh advfirewall firewall show rule name=BanWarden-001 | Out-Null
