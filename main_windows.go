@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"banwarden/core"
@@ -76,6 +77,9 @@ func main() {
 		err = installService()
 	case "uninstall", "remove":
 		err = uninstallService()
+	case "remove-rules":
+		// for installers: the MSI removes the service itself
+		removeRulesFrom(0)
 	case "start":
 		err = startService()
 	case "stop":
@@ -436,6 +440,28 @@ func runForeground() error {
 	return nil
 }
 
+// reuseService makes an existing service registration use this exe and starts it.
+func reuseService(s *mgr.Service, exe string) error {
+	if c, err := s.Config(); err == nil {
+		want := syscall.EscapeArg(exe)
+		if !strings.EqualFold(c.BinaryPathName, want) {
+			c.BinaryPathName = want
+			if err := s.UpdateConfig(c); err != nil {
+				return fmt.Errorf("the service is installed from another folder and could not be changed: %w", err)
+			}
+		}
+	}
+	if st, err := s.Query(); err == nil && st.State == svc.Running {
+		fmt.Println("The service is already installed and running.")
+		return nil
+	}
+	if err := s.Start(); err != nil && !errors.Is(err, windows.ERROR_SERVICE_ALREADY_RUNNING) {
+		return fmt.Errorf("the service is already installed but could not be started: %w", err)
+	}
+	fmt.Println("The service was already installed and is started now.")
+	return nil
+}
+
 var errPackaged = errors.New("this is the Store (MSIX) version: its service is installed together with the app")
 
 func installService() error {
@@ -462,8 +488,10 @@ func installService() error {
 	}
 	defer m.Disconnect()
 	if s, err := m.OpenService(serviceName); err == nil {
-		s.Close()
-		return fmt.Errorf("the service is already installed, use: banwarden.exe start")
+		// Already installed, for example when an installer runs again for an
+		// update: point the service at this exe and make sure it runs.
+		defer s.Close()
+		return reuseService(s, exe)
 	}
 	s, err := m.CreateService(serviceName, exe, mgr.Config{
 		DisplayName:  displayName,
@@ -564,7 +592,7 @@ func uninstallService() error {
 		}
 		return s.Delete()
 	})
-	if err != nil {
+	if err != nil && !errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
 		return err
 	}
 	removeRulesFrom(0)

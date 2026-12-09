@@ -9,6 +9,12 @@ and uses the same `config.xml` rule format and the same default rules.
 
 ## Install
 
+**With an installer** (64-bit Windows): run `BanWarden-<version>-x64-setup.exe`
+or `BanWarden-<version>-x64.msi`. It installs into `C:\Program Files\BanWarden`
+and starts the service. See `packaging/installer` for silent installation.
+
+**Without an installer:**
+
 1. Copy `banwarden.exe` into a folder that stays, for example `C:\Program Files\BanWarden\`.
 2. Open a terminal with **Run as administrator** in that folder.
 3. Check first what it would do (this bans nothing):
@@ -25,7 +31,8 @@ and uses the same `config.xml` rule format and the same default rules.
 
 If the original EvlWatcher is still installed, stop or uninstall it. To keep your
 old rules, whitelist and permanent ban list, copy the old `config.xml` next to
-`banwarden.exe` before step 4.
+`banwarden.exe` (for the installers: into `C:\Program Files\BanWarden` before
+you run the installer).
 
 A Microsoft Store (MSIX) package is prepared in `packaging/msix`, see the
 README there. In that version the service is installed with the app.
@@ -95,6 +102,8 @@ GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o dist/banwarden.
 GOOS=windows GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o dist/banwarden-arm64.exe .
 ```
 
+The EXE installer and the MSI are built on Linux with `packaging/installer/build.sh`.
+
 On Windows, in a terminal started as Administrator, the integration tests
 use the real firewall and event log (they create and remove their own test
 rules):
@@ -110,7 +119,7 @@ runner. The Windows part is started by hand and uses the real firewall, event
 log and service on the Windows runner (install, ban, unban, uninstall):
 
 ```
-gh workflow run ci.yml --ref main                 # build + Windows tests
+gh workflow run ci.yml --ref main                 # build + Windows tests + installer tests
 gh workflow run ci.yml --ref main -f msix=true    # also build the MSIX packages
 ```
 

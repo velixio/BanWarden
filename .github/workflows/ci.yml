@@ -4,8 +4,11 @@ name: CI
 # (see docs/pro-self-hosted-ci.md there): no GitHub-hosted minutes.
 #
 #   build    automatic on every push to main and every PR, Linux runner.
-#            Unit tests, vet, and cross-compiles everything Windows needs.
+#            Unit tests, vet, and builds everything Windows needs: the exes,
+#            the EXE installer (NSIS) and the MSI (wixl).
 #   windows  manual. Real firewall, event log and service on the Windows runner.
+#   installers  manual, after windows. Silent install and uninstall of the EXE
+#            installer and the MSI on the Windows runner.
 #   msix     manual, with "msix" ticked. Builds the MSIX packages with MakeAppx.
 #
 #   gh workflow run ci.yml --ref main                 # build + windows
@@ -58,13 +61,21 @@ jobs:
       - name: Unit tests
         run: go test ./...
 
-      # The Windows runner needs neither Go nor a checkout: the exes and the
-      # integration test binary are cross-compiled here.
-      - name: Build for Windows
+      - name: Installer tools (NSIS, wixl)
         run: |
-          mkdir -p out/dist
-          GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o out/dist/banwarden.exe .
-          GOOS=windows GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o out/dist/banwarden-arm64.exe .
+          if ! command -v makensis >/dev/null || ! command -v wixl >/dev/null; then
+            sudo -n apt-get update -q && sudo -n apt-get install -y -q nsis wixl \
+              || { echo "::error::makensis or wixl is missing on this runner. Run once: sudo apt-get install nsis wixl"; exit 1; }
+          fi
+
+      # The Windows runner needs neither Go nor a checkout: the exes, the
+      # installers and the integration test binary are all built here.
+      - name: Build for Windows (exe, EXE installer, MSI)
+        run: |
+          packaging/installer/build.sh
+          GOOS=windows GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o dist/banwarden-arm64.exe .
+          mkdir -p out
+          cp -r dist out/dist
           GOOS=windows GOARCH=amd64 go test -c -o out/banwarden-integration-test.exe .
           cp -r packaging LICENSE-EvlWatcher out/
 
@@ -159,6 +170,124 @@ jobs:
             netsh advfirewall firewall show rule name=BanWarden-001 | Out-Null
             if ($LASTEXITCODE -eq 0) { throw "firewall rule BanWarden-001 left after uninstall" }
           }
+          $global:LASTEXITCODE = 0
+
+  # Silent install and uninstall of both installers on the Windows runner.
+  installers:
+    name: EXE installer and MSI (Windows)
+    if: github.event_name == 'workflow_dispatch'
+    needs: [build, windows]
+    runs-on: [self-hosted, Windows, X64]
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: banwarden-windows
+          path: bw
+
+      - name: Refuse to touch a real installation
+        run: |
+          $dir = Join-Path $env:ProgramFiles "BanWarden"
+          if ((Get-Service BanWarden -ErrorAction SilentlyContinue) -or (Test-Path $dir)) {
+            throw "BanWarden is installed on this runner ($dir or the service exists). The installer test would replace it, so it stops here."
+          }
+          "clean" | Set-Content bw\installer-test.flag
+
+      - name: EXE installer - silent install, update, uninstall
+        run: |
+          $ErrorActionPreference = "Stop"
+          $dir = Join-Path $env:ProgramFiles "BanWarden"
+          $setup = (Get-ChildItem bw\dist\BanWarden-*-x64-setup.exe | Select-Object -First 1).FullName
+          function Assert-Running([string]$what) {
+            for ($i = 0; $i -lt 20; $i++) {
+              $svc = Get-Service BanWarden -ErrorAction SilentlyContinue
+              if ($svc -and $svc.Status -eq "Running") { return }
+              Start-Sleep -Seconds 2
+            }
+            Get-Content "$dir\banwarden.log" -ErrorAction SilentlyContinue
+            throw "service not running after: $what"
+          }
+
+          $p = Start-Process -FilePath $setup -ArgumentList "/S" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "setup /S failed with exit code $($p.ExitCode)" }
+          Assert-Running "first install"
+          if (-not (Test-Path "$dir\banwarden.exe")) { throw "banwarden.exe not in $dir" }
+          $arp = Get-ItemProperty "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\BanWarden"
+          if (-not $arp.QuietUninstallString) { throw "no uninstall entry" }
+          & "$dir\banwarden.exe" status
+
+          # installing over a running service is the update path
+          $p = Start-Process -FilePath $setup -ArgumentList "/S" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "second setup /S (update) failed with exit code $($p.ExitCode)" }
+          Assert-Running "update"
+
+          # _?= makes the uninstaller run in place, so that -Wait really waits
+          $p = Start-Process -FilePath "$dir\uninstall.exe" -ArgumentList "/S", "_?=$dir" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "uninstall /S failed with exit code $($p.ExitCode)" }
+          if (Get-Service BanWarden -ErrorAction SilentlyContinue) { Start-Sleep -Seconds 5 }
+          if (Get-Service BanWarden -ErrorAction SilentlyContinue) { throw "service left after uninstall" }
+          if (Test-Path "$dir\banwarden.exe") { throw "banwarden.exe left after uninstall" }
+          # config.xml and state.json are kept on purpose; remove them for the MSI test
+          Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
+
+      - name: MSI - silent install, ban, uninstall
+        run: |
+          $ErrorActionPreference = "Stop"
+          $dir = Join-Path $env:ProgramFiles "BanWarden"
+          $msi = (Get-ChildItem bw\dist\BanWarden-*-x64.msi | Select-Object -First 1).FullName
+          $msi | Set-Content bw\msi-path.txt
+
+          $p = Start-Process msiexec.exe -ArgumentList "/i", "`"$msi`"", "/qn", "/norestart", "/l*v", "bw\msi-install.log" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content bw\msi-install.log -Tail 60; throw "msiexec /i failed with exit code $($p.ExitCode)" }
+          $running = $false
+          for ($i = 0; $i -lt 20; $i++) {
+            $svc = Get-Service BanWarden -ErrorAction SilentlyContinue
+            if ($svc -and $svc.Status -eq "Running") { $running = $true; break }
+            Start-Sleep -Seconds 2
+          }
+          sc.exe qc BanWarden
+          if (-not $running) { throw "service not running after msiexec /i" }
+
+          # a ban must reach the firewall, and the uninstall must take the rule away again
+          & "$dir\banwarden.exe" ban 203.0.113.98
+          $found = $false
+          for ($i = 0; $i -lt 40; $i++) {
+            $out = netsh advfirewall firewall show rule name=BanWarden-001 | Out-String
+            if ($LASTEXITCODE -eq 0 -and $out -match '203\.0\.113\.98') { $found = $true; break }
+            Start-Sleep -Seconds 2
+          }
+          if (-not $found) { Get-Content "$dir\banwarden.log" -ErrorAction SilentlyContinue; throw "ban did not reach the firewall" }
+
+          $p = Start-Process msiexec.exe -ArgumentList "/x", "`"$msi`"", "/qn", "/norestart", "/l*v", "bw\msi-uninstall.log" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content bw\msi-uninstall.log -Tail 60; throw "msiexec /x failed with exit code $($p.ExitCode)" }
+          if (Get-Service BanWarden -ErrorAction SilentlyContinue) { Start-Sleep -Seconds 5 }
+          if (Get-Service BanWarden -ErrorAction SilentlyContinue) { throw "service left after msiexec /x" }
+          netsh advfirewall firewall show rule name=BanWarden-001 | Out-Null
+          if ($LASTEXITCODE -eq 0) { throw "firewall rule left after msiexec /x" }
+          $global:LASTEXITCODE = 0
+
+      # The runner is a real machine that stays: leave nothing behind.
+      - name: Remove everything the installer test left
+        if: always()
+        run: |
+          if (-not (Test-Path bw\installer-test.flag)) { exit 0 }
+          $dir = Join-Path $env:ProgramFiles "BanWarden"
+          if (Test-Path bw\msi-path.txt) {
+            $msi = (Get-Content bw\msi-path.txt).Trim()
+            Start-Process msiexec.exe -ArgumentList "/x", "`"$msi`"", "/qn", "/norestart" -Wait | Out-Null
+          }
+          if (Test-Path "$dir\uninstall.exe") {
+            Start-Process -FilePath "$dir\uninstall.exe" -ArgumentList "/S", "_?=$dir" -Wait | Out-Null
+          }
+          if (Get-Service BanWarden -ErrorAction SilentlyContinue) {
+            sc.exe stop BanWarden | Out-Null
+            sc.exe delete BanWarden | Out-Null
+          }
+          foreach ($n in 1..3) { netsh advfirewall firewall delete rule name=("BanWarden-{0:d3}" -f $n) | Out-Null }
+          Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
           $global:LASTEXITCODE = 0
 
   # The packages use the PLACEHOLDER identity: for testing, not for the Store.

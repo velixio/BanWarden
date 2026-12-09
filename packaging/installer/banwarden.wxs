@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  BanWarden MSI (WiX 3 syntax, built on Linux with wixl from msitools).
+  Built by build.sh:
+    wixl -a x64 -D Version=1.0.0 -D Exe=/path/banwarden.exe -D Root=/path/repo -o BanWarden.msi banwarden.wxs
+
+  Silent install:    msiexec /i BanWarden-<version>-x64.msi /qn
+  Silent uninstall:  msiexec /x BanWarden-<version>-x64.msi /qn
+
+  Windows Installer registers, starts, stops and removes the service itself
+  (ServiceInstall/ServiceControl). The only custom action removes the
+  firewall rules on a real uninstall; an update keeps them.
+
+  Never change UpgradeCode: it is how a new version finds the old one.
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="BanWarden" Language="1033" Version="$(var.Version)"
+           Manufacturer="$(var.Manufacturer)" UpgradeCode="5A831757-0D6A-4081-BD31-93D5E060AE02">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine"
+             Description="BanWarden $(var.Version)"
+             Comments="Blocks IP addresses that brute force this computer." />
+
+    <MajorUpgrade DowngradeErrorMessage="A newer version of BanWarden is already installed." />
+    <Media Id="1" Cabinet="banwarden.cab" EmbedCab="yes" />
+
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="ARPNOREPAIR" Value="1" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLDIR" Name="BanWarden">
+          <Component Id="MainExe" Guid="2766041C-DE61-493C-BA9D-F2E311780E12" Win64="yes">
+            <File Id="BanWardenExe" Name="banwarden.exe" Source="$(var.Exe)" KeyPath="yes" />
+            <ServiceInstall Id="BanWardenService" Name="BanWarden"
+                            DisplayName="BanWarden brute force protection"
+                            Description="Reads the Windows event log for failed logins and blocks the attacking IP addresses in Windows Firewall."
+                            Type="ownProcess" Start="auto" ErrorControl="normal" />
+            <ServiceControl Id="BanWardenServiceControl" Name="BanWarden"
+                            Start="install" Stop="both" Remove="uninstall" Wait="yes" />
+          </Component>
+          <Component Id="Docs" Guid="BDF2D158-6D41-4027-9F7A-949C277127E1" Win64="yes">
+            <File Id="LicenseFile" Name="LICENSE-EvlWatcher.txt" Source="$(var.Root)/LICENSE-EvlWatcher" KeyPath="yes" />
+            <File Id="ReadmeFile" Name="README.md" Source="$(var.Root)/README.md" />
+          </Component>
+        </Directory>
+      </Directory>
+    </Directory>
+
+    <Feature Id="Main" Title="BanWarden" Level="1">
+      <ComponentRef Id="MainExe" />
+      <ComponentRef Id="Docs" />
+    </Feature>
+
+    <!-- runs as SYSTEM, after the service is stopped and before the exe is removed -->
+    <CustomAction Id="RemoveFirewallRules" FileKey="BanWardenExe" ExeCommand="remove-rules"
+                  Execute="deferred" Impersonate="no" Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="RemoveFirewallRules" After="StopServices">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+    </InstallExecuteSequence>
+  </Product>
+</Wix>

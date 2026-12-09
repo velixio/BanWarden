@@ -57,7 +57,7 @@ approved "in most cases", so this text decides the submission. Draft:
 > The source code is public: `<repository URL>`.
 
 If the capabilities are refused, the same exe can be submitted to the Store as
-a classic EXE or MSI installer (silent install, signed with a certificate from
+a classic EXE or MSI installer, which `packaging/installer` already builds (silent install, signed with a certificate from
 a CA in the Microsoft Trusted Root Program, hosted on your own HTTPS URL), or
 the signed MSIX can be distributed outside the Store.
 
