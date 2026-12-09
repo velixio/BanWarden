@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Config>
+	<Global>
+		<LogLevel>Info</LogLevel>
+		<!-- seconds between two checks of the logs -->
+		<CheckInterval>30</CheckInterval>
+		<!-- never banned: single addresses, wildcards (192.168.*) or ranges (10.0.0.0/8), separated by ; -->
+		<WhiteList>10.0.0.0/8;172.16.0.0/12;192.168.0.0/16;</WhiteList>
+		<!-- always banned, separated by ; -->
+		<Banlist></Banlist>
+	</Global>
+
+	<!--
+	EventPath names the log to read, several separated by commas:
+	  sshd                  messages of that program from the system log
+	                        (Linux: journal, macOS: unified log)
+	  /var/log/auth.log     a text log file (path starting with /)
+	Regex is matched against every log line and needs exactly one group: the IP.
+	-->
+	<Tasks>
+		<Task Name="BlockSSHFailedLogins" Active="true">
+			<Description>Wrong password or key for an SSH login.</Description>
+			<!-- seconds a temporary ban lasts -->
+			<LockTime>3600</LockTime>
+			<OnlyNew>false</OnlyNew>
+			<!-- seconds of log that are inspected -->
+			<EventAge>120</EventAge>
+			<!-- matches within EventAge that cause a ban -->
+			<TriggerCount>5</TriggerCount>
+			<!-- temporary bans until the ban is permanent -->
+			<PermaBanCount>3</PermaBanCount>
+			<!-- OpenSSH 9.8 and newer log as sshd-session -->
+			<EventPath>sshd,sshd-session</EventPath>
+			<Regex>(?:Failed \S+ for .* from|maximum authentication attempts exceeded for .* from) ([0-9a-fA-F:.]+) port \d+</Regex>
+		</Task>
+
+		<Task Name="BlockSSHAbortedLogins" Active="true">
+			<Description>
+				Connections that end before the login is complete. This is what a
+				brute force attack looks like on a server without password logins.
+			</Description>
+			<LockTime>3600</LockTime>
+			<OnlyNew>false</OnlyNew>
+			<EventAge>120</EventAge>
+			<TriggerCount>5</TriggerCount>
+			<PermaBanCount>3</PermaBanCount>
+			<EventPath>sshd,sshd-session</EventPath>
+			<Regex>(?:Connection (?:closed|reset) by|Disconnected from) (?:authenticating|invalid) user .* ([0-9a-fA-F:.]+) port \d+ \[preauth\]</Regex>
+		</Task>
+	</Tasks>
+</Config>

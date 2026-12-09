@@ -18,6 +18,11 @@ import (
 //go:embed config.xml
 var DefaultConfigXML []byte
 
+// UnixConfigXML is the default rule set for Linux and macOS (SSH).
+//
+//go:embed config_unix.xml
+var UnixConfigXML []byte
+
 // Task is one detection rule: which logs to read and how to find an attacker IP.
 type Task struct {
 	Name          string

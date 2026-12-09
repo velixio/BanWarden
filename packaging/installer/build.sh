@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the EXE installer (NSIS) and the MSI (wixl) for x64 on Linux.
 #
-#   packaging/installer/build.sh            # version from main_windows.go
+#   packaging/installer/build.sh            # version from main.go
 #   packaging/installer/build.sh 1.2.0
 #
 # Needs: go, makensis (package nsis), wixl (package wixl).
@@ -11,10 +11,8 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
-root="$(cd "$here/../.." && pwd)"
-version="${1:-$(sed -n 's/^\tversion *= *"\(.*\)"$/\1/p' "$root/main_windows.go")}"
+source "$here/../version.sh"
 manufacturer="${MANUFACTURER:-BanWarden}"
-[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "version must look like 1.2.3, got '$version'" >&2; exit 1; }
 for tool in go makensis wixl; do
   command -v "$tool" >/dev/null || { echo "$tool not found (sudo apt-get install nsis wixl)" >&2; exit 1; }
 done

@@ -1,13 +1,23 @@
 # BanWarden
 
-A fail2ban for Windows, written in Go. It reads the Windows event log for failed
-logins (RDP, SMB, OpenSSH, SQL Server, MariaDB, Exchange SMTP, VPN, RD Web) and
-blocks the attacking IP addresses in Windows Firewall.
+A fail2ban written in Go, for Windows first, and also for Linux and macOS.
+It reads the log for failed logins and blocks the attacking IP addresses in
+the firewall of the system.
+
+| System | Logins watched | Log | Firewall | Service |
+| --- | --- | --- | --- | --- |
+| Windows | RDP, SMB, OpenSSH, SQL Server, MariaDB, Exchange SMTP, VPN, RD Web | Event log | Windows Firewall | Windows service |
+| Linux | SSH | systemd journal, or a log file | nftables | systemd |
+| macOS | SSH (Remote Login) | Unified log | pf | launchd |
 
 It is a rewrite of the discontinued [EvlWatcher](https://github.com/devnulli/EvlWatcher)
 and uses the same `config.xml` rule format and the same default rules.
 
-## Install
+## Install on Windows
+
+**Double-click `banwarden.exe`:** Windows asks for permission, then the
+service is installed and started. The exe stays where it is, so put it in a
+folder that stays first.
 
 **With an installer** (64-bit Windows): run `BanWarden-<version>-x64-setup.exe`
 or `BanWarden-<version>-x64.msi`. It installs into `C:\Program Files\BanWarden`
@@ -37,7 +47,36 @@ you run the installer).
 A Microsoft Store (MSIX) package is prepared in `packaging/msix`, see the
 README there. In that version the service is installed with the app.
 
+## Install on Linux
+
+Double-click `banwarden_<version>_amd64.deb` (or `_arm64`), or:
+
+```
+sudo apt install ./banwarden_1.0.0_amd64.deb
+```
+
+This installs `/usr/bin/banwarden` and starts the service. It needs systemd
+and nftables. On other distributions copy `banwarden-linux-amd64` to
+`/usr/local/bin/banwarden` and run `sudo banwarden install`.
+
+`sudo apt remove banwarden` removes the service and the bans, `purge` also
+the data folder `/var/lib/banwarden`.
+
+## Install on macOS
+
+Unzip `BanWarden-<version>-macos.zip` and double-click
+**Install BanWarden.command**. It asks for your password, copies the program
+to `/usr/local/bin/banwarden` and starts the service. The program is not
+signed by Apple, so the first time you may have to right-click the file and
+choose **Open**. **Uninstall BanWarden.command** removes it again.
+
+BanWarden turns the pf firewall on if it is off. The data folder is
+`/Library/Application Support/BanWarden`.
+
 ## Commands
+
+On Linux and macOS the program is called `banwarden`, and commands that
+change something need `sudo`.
 
 | Command | What it does |
 | --- | --- |
@@ -53,7 +92,8 @@ README there. In that version the service is installed with the app.
 
 ## Files
 
-All files are in the data folder. That is the folder of `banwarden.exe`. If
+All files are in the data folder: `/var/lib/banwarden` on Linux,
+`/Library/Application Support/BanWarden` on macOS. On Windows that is the folder of `banwarden.exe`. If
 that folder is read-only (the Store version, or a folder where the exe cannot
 write and no `config.xml` exists yet), it is `%ProgramData%\BanWarden`
 instead, which only Administrators can change. `banwarden.exe status` shows
@@ -74,12 +114,21 @@ before you install on a remote server, so that you cannot lock yourself out.**
 
 Each rule counts matching events per IP address. The default is 5 failed attempts
 within 120 seconds, which gives a 1 hour ban. The third ban of the same address
-is permanent. The bans are written to firewall rules named `BanWarden-001`,
-`BanWarden-002`, ... with up to 400 addresses each.
+is permanent.
+
+- Windows: the bans are written to firewall rules named `BanWarden-001`,
+  `BanWarden-002`, ... with up to 400 addresses each.
+- Linux: the nftables table `inet banwarden` (`sudo nft list table inet banwarden`).
+- macOS: the pf anchor `com.apple/banwarden` (`sudo pfctl -a com.apple/banwarden -t banwarden -T show`).
+
+On Linux and macOS the rules in `config.xml` name a program in the system
+log (`<EventPath>sshd,sshd-session</EventPath>`) or a log file
+(`<EventPath>/var/log/auth.log</EventPath>`), and the regex is matched
+against each log line.
 
 ## Differences from the original EvlWatcher
 
-- One exe, no .NET, no installer (a Store package is optional).
+- One exe, no .NET. Installers and a Store package are optional.
 - No graphical console. Use the commands above.
 - Bans and strike counts survive a restart, and stay in the firewall while the service is stopped.
 - The ban list is split over several firewall rules, so a long list cannot break banning.
@@ -97,14 +146,16 @@ starts again on its own once the file is fixed.
 ## Build
 
 ```
-make build       # exes for x64 and arm64 into bin/
-make installers  # EXE installer and MSI into dist/ (Linux only; needs nsis and wixl)
+make build       # programs for Windows, Linux and macOS (x64 and arm64) into bin/
+make installers  # Windows setup exe and MSI, .deb packages and the macOS zip into dist/
+                 # (Linux only; needs nsis, wixl, dpkg-deb and zip)
 make test        # gofmt check, vet and unit tests
 make kill        # stop BanWarden processes and builds started from this folder
 make clean       # kill, then remove bin/ and dist/
 ```
 
-`make installers` runs `packaging/installer/build.sh`.
+`make installers` runs `packaging/installer/build.sh`,
+`packaging/linux/build-deb.sh` and `packaging/macos/build-zip.sh`.
 
 On Windows, in a terminal started as Administrator, the integration tests
 use the real firewall and event log (they create and remove their own test
@@ -116,8 +167,9 @@ go test -v -run Integration .
 ```
 
 CI runs on our own self-hosted runners, see `.github/workflows/ci.yml`. Every
-push to `main` runs the unit tests and builds the Windows files on the Linux
-runner. The Windows part is started by hand and uses the real firewall, event
+push to `main` runs the unit tests, tests the nftables part in a private
+network namespace and builds the files for all three systems on the Linux
+runner. Nothing is tested on macOS. The Windows part is started by hand and uses the real firewall, event
 log and service on the Windows runner (install, ban, unban, uninstall):
 
 ```
@@ -125,4 +177,4 @@ gh workflow run ci.yml --ref main                 # build + Windows tests + inst
 gh workflow run ci.yml --ref main -f msix=true    # also build the MSIX packages
 ```
 
-The default rules in `core/config.xml` come from EvlWatcher (MIT licence, see `LICENSE-EvlWatcher`).
+The default Windows rules in `core/config.xml` come from EvlWatcher (MIT licence, see `LICENSE-EvlWatcher`).

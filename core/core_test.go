@@ -201,3 +201,45 @@ func TestChunkAndHelpers(t *testing.T) {
 		t.Fatalf("MaxInWindow = %d", n)
 	}
 }
+
+func TestUnixConfig(t *testing.T) {
+	c, err := ParseConfig(UnixConfigXML)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Warnings) != 0 || len(c.Tasks) != 2 {
+		t.Fatalf("want 2 rules without warnings, got %d rules, warnings %v", len(c.Tasks), c.Warnings)
+	}
+	failed, aborted := c.Tasks[0], c.Tasks[1]
+	cases := []struct {
+		task *Task
+		line string
+		want string // empty = must not match
+	}{
+		{failed, "sshd[811]: Failed password for root from 203.0.113.5 port 51234 ssh2", "203.0.113.5"},
+		{failed, "sshd[811]: Failed password for invalid user admin from 2001:db8::7 port 4022 ssh2", "2001:db8::7"},
+		{failed, "sshd-session[9]: error: maximum authentication attempts exceeded for root from 203.0.113.5 port 1 ssh2 [preauth]", "203.0.113.5"},
+		{failed, "sshd[811]: Accepted publickey for alice from 203.0.113.5 port 51234 ssh2", ""},
+		{failed, "sshd[811]: Invalid user admin from 203.0.113.5 port 51234", ""},
+		{aborted, "sshd[811]: Connection closed by authenticating user root 203.0.113.9 port 40000 [preauth]", "203.0.113.9"},
+		{aborted, "sshd[811]: Connection closed by invalid user from 1.2.3.4 203.0.113.9 port 40000 [preauth]", "203.0.113.9"},
+		{aborted, "sshd-session[7]: Disconnected from invalid user test 203.0.113.9 port 40000 [preauth]", "203.0.113.9"},
+		{aborted, "sshd[811]: Connection closed by 203.0.113.9 port 40000 [preauth]", ""},
+		{aborted, "sshd[811]: Disconnected from user alice 203.0.113.9 port 40000", ""},
+	}
+	for _, tc := range cases {
+		ip, ok := tc.task.ExtractIP(tc.line)
+		got := ""
+		if ok {
+			got = ip.String()
+		}
+		if got != tc.want {
+			t.Errorf("%s on %q: got %q, want %q", tc.task.Name, tc.line, got, tc.want)
+		}
+	}
+	for _, s := range []string{"10.1.2.3", "172.20.0.1", "192.168.1.1"} {
+		if !c.Whitelist.Contains(netip.MustParseAddr(s)) {
+			t.Errorf("%s should be whitelisted", s)
+		}
+	}
+}

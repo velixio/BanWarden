@@ -4,8 +4,9 @@ name: CI
 # (see docs/pro-self-hosted-ci.md there): no GitHub-hosted minutes.
 #
 #   build    automatic on every push to main and every PR, Linux runner.
-#            Unit tests, vet, and builds everything Windows needs: the exes,
-#            the EXE installer (NSIS) and the MSI (wixl).
+#            Unit tests, vet, the nftables test, and builds everything: the
+#            programs for Windows, Linux and macOS, the EXE installer (NSIS),
+#            the MSI (wixl), the .deb packages and the macOS zip.
 #   windows  manual. Real firewall, event log and service on the Windows runner.
 #   installers  manual, after windows. Silent install and uninstall of the EXE
 #            installer and the MSI on the Windows runner.
@@ -52,28 +53,40 @@ jobs:
       - name: Format
         run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
 
-      - name: Vet (Linux, Windows x64, Windows ARM64)
+      - name: Vet (Linux, macOS, Windows x64, Windows ARM64)
         run: |
           go vet ./...
+          GOOS=darwin GOARCH=arm64 go vet ./...
           GOOS=windows GOARCH=amd64 go vet ./...
           GOOS=windows GOARCH=arm64 go vet ./...
 
       - name: Unit tests
         run: go test ./...
 
-      - name: Installer tools (NSIS, wixl)
+      - name: Packaging tools (NSIS, wixl, dpkg-deb, zip, nft)
         run: |
-          if ! command -v makensis >/dev/null || ! command -v wixl >/dev/null; then
-            sudo -n apt-get update -q && sudo -n apt-get install -y -q nsis wixl \
-              || { echo "::error::makensis or wixl is missing on this runner. Run once: sudo apt-get install nsis wixl"; exit 1; }
+          export PATH="$PATH:/usr/sbin"
+          missing=""
+          for pair in makensis:nsis wixl:wixl dpkg-deb:dpkg zip:zip nft:nftables; do
+            command -v "${pair%%:*}" >/dev/null || missing="$missing ${pair##*:}"
+          done
+          if [ -n "$missing" ]; then
+            sudo -n apt-get update -q && sudo -n apt-get install -y -q $missing \
+              || { echo "::error::Missing on this runner:$missing. Run once: sudo apt-get install$missing"; exit 1; }
           fi
+
+      # Runs in a new, empty network namespace: the firewall of the runner
+      # itself is not touched.
+      - name: Real nftables firewall (Linux)
+        run: |
+          go test -c -o banwarden-linux.test .
+          sudo -n unshare -n env PATH="$PATH:/usr/sbin" BANWARDEN_INTEGRATION=1 ./banwarden-linux.test -test.v
 
       # The Windows runner needs neither Go nor a checkout: the exes, the
       # installers and the integration test binary are all built here.
-      - name: Build for Windows (exe, EXE installer, MSI)
+      - name: Build for Windows, Linux and macOS (programs and installers)
         run: |
-          packaging/installer/build.sh
-          GOOS=windows GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o bin/banwarden-arm64.exe .
+          make build installers
           mkdir -p out
           cp -r dist out/dist
           cp -r bin out/bin
