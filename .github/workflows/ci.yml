@@ -75,12 +75,21 @@ jobs:
               || { echo "::error::Missing on this runner:$missing. Run once: sudo apt-get install$missing"; exit 1; }
           fi
 
-      # Runs in a new, empty network namespace: the firewall of the runner
-      # itself is not touched.
+      # Prefers a new, empty network namespace. A container runner may not
+      # create one; the test then runs in the runner itself, which is safe:
+      # it only blocks documentation addresses (203.0.113.x) in its own
+      # table and deletes that table again.
       - name: Real nftables firewall (Linux)
         run: |
           go test -c -o banwarden-linux.test .
-          sudo -n unshare -n env PATH="$PATH:/usr/sbin" BANWARDEN_INTEGRATION=1 ./banwarden-linux.test -test.v
+          run="sudo -n env PATH=$PATH:/usr/sbin BANWARDEN_INTEGRATION=1"
+          if sudo -n unshare -n true 2>/dev/null; then
+            $run unshare -n ./banwarden-linux.test -test.v
+          elif sudo -n env PATH=$PATH:/usr/sbin nft list tables >/dev/null 2>&1; then
+            $run ./banwarden-linux.test -test.v
+          else
+            echo "::warning::This runner may not use nftables (no NET_ADMIN), the Linux firewall test was skipped."
+          fi
 
       # The Windows runner needs neither Go nor a checkout: the exes, the
       # installers and the integration test binary are all built here.
