@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"time"
 
@@ -178,4 +179,21 @@ func prepareInstall() (exe, dir string, err error) {
 		return "", "", err
 	}
 	return exe, dir, nil
+}
+
+// ---------------------------------------------------------------- web UI
+
+// openBrowser opens the address in the browser of the person at this
+// computer. A browser is never started as root.
+func openBrowser(url string) error {
+	if runtime.GOOS == "darwin" {
+		if user := os.Getenv("SUDO_USER"); isRoot() && user != "" {
+			return exec.Command("/usr/bin/sudo", "-u", user, "/usr/bin/open", url).Run()
+		}
+		return exec.Command("/usr/bin/open", url).Run()
+	}
+	if isRoot() || (os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "") {
+		return errors.New("no browser to open here")
+	}
+	return exec.Command("xdg-open", url).Start()
 }

@@ -9,6 +9,8 @@
 		<ConsoleBacklog>3000</ConsoleBacklog>
 		<!-- this is the interval the log files are checked, in seconds-->
 		<CheckInterval>30</CheckInterval>
+		<!-- port of the web UI, reachable from this computer only (127.0.0.1) and without a login. 0 turns it off. Open it with: banwarden ui -->
+		<WebPort>7878</WebPort>
 
 		<!-- this is the whitelist. ips matching this pattern will never get banned, not temporarily and not permanently-->
 		<WhiteList>192.168.*;10.0.0.*;127.0.0.1;</WhiteList>

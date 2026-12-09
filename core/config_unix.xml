@@ -4,6 +4,8 @@
 		<LogLevel>Info</LogLevel>
 		<!-- seconds between two checks of the logs -->
 		<CheckInterval>30</CheckInterval>
+		<!-- port of the web UI, reachable from this computer only (127.0.0.1) and without a login. 0 turns it off. Open it with: banwarden ui -->
+		<WebPort>7878</WebPort>
 		<!-- never banned: single addresses, wildcards (192.168.*) or ranges (10.0.0.0/8), separated by ; -->
 		<WhiteList>10.0.0.0/8;172.16.0.0/12;192.168.0.0/16;</WhiteList>
 		<!-- always banned, separated by ; -->

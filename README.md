@@ -16,7 +16,7 @@ and uses the same `config.xml` rule format and the same default rules.
 ## Install on Windows
 
 **Double-click `banwarden.exe`:** Windows asks for permission, then the
-service is installed and started. The exe stays where it is, so put it in a
+service is installed and started and the web UI opens. The exe stays where it is, so put it in a
 folder that stays first.
 
 **With an installer** (64-bit Windows): run `BanWarden-<version>-x64-setup.exe`
@@ -73,6 +73,25 @@ choose **Open**. **Uninstall BanWarden.command** removes it again.
 BanWarden turns the pf firewall on if it is off. The data folder is
 `/Library/Application Support/BanWarden`.
 
+## Web UI
+
+The service has a small web page with the current bans, the rules, the
+whitelist and the log, and buttons to ban and unban. Open it with:
+
+```
+banwarden ui
+```
+
+or go to `http://127.0.0.1:7878` in a browser on the same computer (on
+Windows the installer also adds a Start menu entry). From another computer,
+forward the port first: `ssh -L 7878:127.0.0.1:7878 your-server`.
+
+The page has **no login**. It is reachable from the computer itself only,
+but there every user and every program can open it and ban or unban. On a
+computer that other people log in to, turn it off with
+`<WebPort>0</WebPort>` in `config.xml` (and restart the service), or change
+the port there.
+
 ## Commands
 
 On Linux and macOS the program is called `banwarden`, and commands that
@@ -80,6 +99,7 @@ change something need `sudo`.
 
 | Command | What it does |
 | --- | --- |
+| `banwarden.exe ui` | Opens the web UI in the browser |
 | `banwarden.exe status` | Service state, data folder and all banned addresses |
 | `banwarden.exe scan [minutes]` | Shows what every rule finds in the logs. Changes nothing |
 | `banwarden.exe ban <ip>` | Bans an address permanently |
@@ -129,7 +149,7 @@ against each log line.
 ## Differences from the original EvlWatcher
 
 - One exe, no .NET. Installers and a Store package are optional.
-- No graphical console. Use the commands above.
+- A web UI instead of the graphical console.
 - Bans and strike counts survive a restart, and stay in the firewall while the service is stopped.
 - The ban list is split over several firewall rules, so a long list cannot break banning.
 - A log that cannot be read no longer stops the other rules.

@@ -167,6 +167,13 @@ jobs:
           & $exe status
           if ((Get-Service BanWarden).Status -ne "Running") { throw "service not running" }
 
+          # the web UI of the service answers on this computer
+          Wait-For { try { (Invoke-RestMethod http://127.0.0.1:7878/api/status -TimeoutSec 5).version -ne $null } catch { $false } } "web UI on port 7878"
+          $ui = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:7878/api/ban -ContentType application/json -Headers @{ "X-BanWarden" = "1" } -Body '{"ip":"203.0.113.99"}'
+          Wait-For { Rule-Has "203.0.113.99" } "ban from the web UI reaching the firewall"
+          Invoke-RestMethod -Method Post -Uri http://127.0.0.1:7878/api/unban -ContentType application/json -Headers @{ "X-BanWarden" = "1" } -Body '{"ip":"203.0.113.99"}' | Out-Null
+          Wait-For { -not (Rule-Has "203.0.113.99") } "unban from the web UI reaching the firewall"
+
           # 203.0.113.0/24 is reserved for documentation, nobody uses it
           & $exe ban 203.0.113.99
           Wait-For { Rule-Has "203.0.113.99" } "ban in firewall rule BanWarden-001"

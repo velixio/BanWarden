@@ -1,0 +1,106 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestWebUI(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "config.xml"), defaultConfig(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	state := `{"temporary_bans":{"203.0.113.5":{"until":"2999-01-01T00:00:00Z","rule":"R1"},"203.0.113.6":{"until":"2000-01-01T00:00:00Z","rule":"old"}},
+"permanent_bans":{"2001:db8::7":{"since":"2026-01-01T00:00:00Z","reason":"manual"}}}`
+	os.WriteFile(filepath.Join(dir, "state.json"), []byte(state), 0o600)
+	os.WriteFile(filepath.Join(dir, "banwarden.log"), []byte("first\nsecond\n"), 0o644)
+
+	woken := 0
+	ui := &webUI{dir: dir, port: 7878, wake: func() { woken++ }}
+	h := ui.handler()
+	do := func(method, path, host, body string, hdr map[string]string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r.Host = host
+		for k, v := range hdr {
+			r.Header.Set(k, v)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	const host = "127.0.0.1:7878"
+	mine := map[string]string{"X-BanWarden": "1"}
+
+	if w := do("GET", "/", host, "", nil); w.Code != 200 || !strings.Contains(w.Body.String(), "<title>BanWarden</title>") {
+		t.Fatalf("page: %d", w.Code)
+	}
+	// a foreign host name (DNS rebinding) and a wrong port are refused
+	for _, bad := range []string{"evil.example:7878", "127.0.0.1:9999", "127.0.0.1"} {
+		if w := do("GET", "/api/status", bad, "", nil); w.Code != http.StatusForbidden {
+			t.Fatalf("host %q: got %d, want 403", bad, w.Code)
+		}
+	}
+
+	w := do("GET", "/api/status", "localhost:7878", "", nil)
+	var st webStatus
+	if err := json.Unmarshal(w.Body.Bytes(), &st); err != nil || w.Code != 200 {
+		t.Fatalf("status: %d %v", w.Code, err)
+	}
+	if len(st.Temp) != 1 || st.Temp[0].IP != "203.0.113.5" || st.Temp[0].Rule != "R1" {
+		t.Fatalf("temporary bans (the expired one must be hidden): %+v", st.Temp)
+	}
+	if len(st.Perma) != 1 || st.Perma[0].IP != "2001:db8::7" || st.Perma[0].Reason != "manual" {
+		t.Fatalf("permanent bans: %+v", st.Perma)
+	}
+	if len(st.Rules) == 0 || len(st.Whitelist) == 0 || st.CheckInterval != 30 {
+		t.Fatalf("config part: %d rules, whitelist %v, interval %d", len(st.Rules), st.Whitelist, st.CheckInterval)
+	}
+	if len(st.Log) != 2 || st.Log[0] != "second" {
+		t.Fatalf("log must be newest first: %v", st.Log)
+	}
+
+	// a change without the header (a form on another web site) is refused
+	if w := do("POST", "/api/ban", host, `{"ip":"198.51.100.1"}`, nil); w.Code != http.StatusForbidden {
+		t.Fatalf("ban without header: %d", w.Code)
+	}
+	if w := do("POST", "/api/ban", host, `{"ip":"not-an-ip"}`, mine); w.Code != http.StatusBadRequest {
+		t.Fatalf("bad ip: %d", w.Code)
+	}
+	if w := do("POST", "/api/ban", host, `{"ip":"127.0.0.1"}`, mine); w.Code != http.StatusBadRequest {
+		t.Fatalf("loopback: %d", w.Code)
+	}
+	wl := "192.168.1.9"
+	if st.System != "windows" {
+		wl = "10.1.2.3"
+	}
+	if w := do("POST", "/api/ban", host, `{"ip":"`+wl+`"}`, mine); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "whitelist") {
+		t.Fatalf("whitelisted address: %d %s", w.Code, w.Body)
+	}
+	if _, err := os.Stat(filepath.Join(dir, requestsFileName)); err == nil {
+		t.Fatal("a refused request was queued")
+	}
+
+	if w := do("POST", "/api/ban", host, `{"ip":" ::ffff:198.51.100.1 "}`, mine); w.Code != 200 {
+		t.Fatalf("ban: %d %s", w.Code, w.Body)
+	}
+	if w := do("POST", "/api/unban", host, `{"ip":"203.0.113.5"}`, mine); w.Code != 200 {
+		t.Fatalf("unban: %d %s", w.Code, w.Body)
+	}
+	data, _ := os.ReadFile(filepath.Join(dir, requestsFileName))
+	if string(data) != "ban 198.51.100.1\nunban 203.0.113.5\n" || woken != 2 {
+		t.Fatalf("requests.txt %q, woken %d", data, woken)
+	}
+	w = do("GET", "/api/status", host, "", nil)
+	json.Unmarshal(w.Body.Bytes(), &st)
+	if len(st.Pending) != 2 {
+		t.Fatalf("pending: %v", st.Pending)
+	}
+	if w := do("GET", "/api/nothing", host, "", nil); w.Code != http.StatusNotFound {
+		t.Fatalf("unknown path: %d", w.Code)
+	}
+}

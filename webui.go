@@ -1,0 +1,286 @@
+package main
+
+import (
+	"context"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+
+	"banwarden/core"
+)
+
+// The web UI is served by the service on 127.0.0.1 only, without a login:
+// whoever can open a browser on this computer can use it. Two checks keep
+// other web sites out: the Host header must name this computer, and every
+// change needs a header that a foreign page cannot send.
+//
+// The handlers never touch the running engine: they read state.json and
+// config.xml, and queue ban/unban requests in requests.txt, exactly like
+// the command line does.
+
+const logTailBytes = 24 << 10
+
+//go:embed webui.html
+var webPage []byte
+
+type webUI struct {
+	dir  string
+	port int
+	wake func() // asks the service to run a check now
+}
+
+// startWeb starts the web UI if it is enabled. Problems are logged and do
+// not stop the service.
+func (a *app) startWeb(ctx context.Context) {
+	port := a.cfg.WebPort
+	if port == 0 {
+		return
+	}
+	ln, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+	if err != nil {
+		a.logf("web UI not started: %v (change <WebPort> in config.xml)", err)
+		return
+	}
+	ui := &webUI{dir: a.dir, port: port, wake: a.wakeUp}
+	srv := &http.Server{Handler: ui.handler(), ReadHeaderTimeout: 10 * time.Second}
+	go srv.Serve(ln)
+	go func() {
+		<-ctx.Done()
+		srv.Close()
+	}()
+	a.logf("web UI on http://127.0.0.1:%d, open it with: %s ui", port, exeName)
+}
+
+func (ui *webUI) handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+		w.Write(webPage)
+	})
+	mux.HandleFunc("GET /api/status", ui.status)
+	mux.HandleFunc("POST /api/ban", ui.request("ban"))
+	mux.HandleFunc("POST /api/unban", ui.request("unban"))
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Only the names of this computer are accepted. A web page that
+		// points its own domain at 127.0.0.1 (DNS rebinding) is refused.
+		p := strconv.Itoa(ui.port)
+		if r.Host != "127.0.0.1:"+p && r.Host != "localhost:"+p {
+			http.Error(w, "wrong host name", http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		mux.ServeHTTP(w, r)
+	})
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(v)
+}
+
+type webBan struct {
+	IP     string    `json:"ip"`
+	Rule   string    `json:"rule,omitempty"`
+	Until  time.Time `json:"until,omitzero"`
+	Since  time.Time `json:"since,omitzero"`
+	Reason string    `json:"reason,omitempty"`
+}
+
+type webRule struct {
+	Name     string   `json:"name"`
+	Active   bool     `json:"active"`
+	Trigger  int      `json:"trigger"`
+	Age      int      `json:"age"`
+	LockTime int      `json:"lockTime"`
+	Perma    int      `json:"permaBanCount"`
+	Logs     []string `json:"logs"`
+}
+
+type webStatus struct {
+	Version       string    `json:"version"`
+	System        string    `json:"system"`
+	DataDir       string    `json:"dataDir"`
+	Now           time.Time `json:"now"`
+	CheckInterval int       `json:"checkInterval"`
+	ConfigError   string    `json:"configError,omitempty"`
+	Whitelist     []string  `json:"whitelist"`
+	Temp          []webBan  `json:"temp"`
+	Perma         []webBan  `json:"perma"`
+	Pending       []string  `json:"pending"`
+	Rules         []webRule `json:"rules"`
+	Log           []string  `json:"log"`
+}
+
+func (ui *webUI) status(w http.ResponseWriter, _ *http.Request) {
+	now := time.Now()
+	st := webStatus{
+		Version: version, System: runtime.GOOS, DataDir: ui.dir, Now: now,
+		Whitelist: []string{}, Temp: []webBan{}, Perma: []webBan{}, Pending: []string{}, Rules: []webRule{},
+	}
+
+	if cfg, err := core.LoadConfig(filepath.Join(ui.dir, "config.xml")); err != nil {
+		st.ConfigError = err.Error()
+	} else {
+		st.CheckInterval = cfg.CheckInterval
+		st.Whitelist = cfg.WhitelistEntries
+		for _, t := range cfg.Tasks {
+			st.Rules = append(st.Rules, webRule{t.Name, t.Active, t.TriggerCount, t.EventAge, t.LockTime, t.PermaBanCount, t.EventPaths})
+		}
+	}
+
+	eng := core.NewEngine(nil, nil)
+	if err := eng.LoadState(filepath.Join(ui.dir, "state.json")); err == nil {
+		for _, ip := range sortedKeys(eng.State.Temp) {
+			b := eng.State.Temp[ip]
+			if b.Until.After(now) {
+				st.Temp = append(st.Temp, webBan{IP: ip.String(), Rule: b.Rule, Until: b.Until})
+			}
+		}
+		for _, ip := range sortedKeys(eng.State.Perma) {
+			b := eng.State.Perma[ip]
+			st.Perma = append(st.Perma, webBan{IP: ip.String(), Since: b.Since, Reason: b.Reason})
+		}
+	}
+
+	for _, name := range []string{requestsFileName + ".work", requestsFileName} {
+		if data, err := os.ReadFile(filepath.Join(ui.dir, name)); err == nil {
+			for _, r := range core.ParseRequests(string(data)) {
+				st.Pending = append(st.Pending, r.Action+" "+r.IP.String())
+			}
+		}
+	}
+
+	st.Log = tailLines(filepath.Join(ui.dir, "banwarden.log"), logTailBytes)
+	writeJSON(w, http.StatusOK, st)
+}
+
+// tailLines returns the last lines of a file, newest first.
+func tailLines(path string, maxBytes int64) []string {
+	out := []string{}
+	f, err := os.Open(path)
+	if err != nil {
+		return out
+	}
+	defer f.Close()
+	cut := false
+	if st, err := f.Stat(); err == nil && st.Size() > maxBytes {
+		f.Seek(-maxBytes, io.SeekEnd)
+		cut = true
+	}
+	data, _ := io.ReadAll(f)
+	lines := strings.Split(strings.TrimRight(string(data), "\r\n"), "\n")
+	if cut && len(lines) > 0 {
+		lines = lines[1:] // the first line is probably incomplete
+	}
+	for i := len(lines) - 1; i >= 0; i-- {
+		if l := strings.TrimRight(lines[i], "\r"); l != "" {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+func (ui *webUI) request(action string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		// A custom header cannot be sent by a plain HTML form on another site.
+		if r.Header.Get("X-BanWarden") != "1" {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "missing header"})
+			return
+		}
+		var body struct {
+			IP string `json:"ip"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<10)).Decode(&body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad request"})
+			return
+		}
+		ip, err := netip.ParseAddr(strings.TrimSpace(body.IP))
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("%q is not an IP address", body.IP)})
+			return
+		}
+		ip = ip.Unmap().WithZone("")
+		if action == "ban" {
+			if ip.IsLoopback() || ip.IsUnspecified() {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "this address cannot be banned"})
+				return
+			}
+			if cfg, err := core.LoadConfig(filepath.Join(ui.dir, "config.xml")); err == nil && cfg.Whitelist.Contains(ip) {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": ip.String() + " is on the whitelist in config.xml and is never banned"})
+				return
+			}
+		}
+		if err := appendRequest(ui.dir, action, ip); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		if ui.wake != nil {
+			ui.wake()
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"queued": action + " " + ip.String()})
+	}
+}
+
+// appendRequest queues a ban or unban for the service.
+func appendRequest(dir, action string, ip netip.Addr) error {
+	f, err := os.OpenFile(filepath.Join(dir, requestsFileName), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(f, "%s %s\n", action, ip)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	return err
+}
+
+// openUI is the "ui" command: it opens the web UI in the browser.
+func openUI() error {
+	port := core.DefaultWebPort
+	cfg, err := core.LoadConfig(filepath.Join(dataDir(), "config.xml"))
+	switch {
+	case err == nil:
+		port = cfg.WebPort
+	case !os.IsNotExist(err) && !errors.Is(err, os.ErrPermission):
+		return err
+	}
+	if port == 0 {
+		return errors.New("the web UI is turned off (<WebPort>0</WebPort> in config.xml)")
+	}
+	url := fmt.Sprintf("http://127.0.0.1:%d/", port)
+	if !webReachable(port) {
+		return fmt.Errorf("nothing answers on %s. The web UI is part of the service, start it with: %s install", url, exeName)
+	}
+	fmt.Println("BanWarden web UI:", url)
+	if err := openBrowser(url); err != nil {
+		fmt.Println("Open the address in a browser on this computer.")
+		fmt.Printf("From another computer, forward the port first: ssh -L %d:127.0.0.1:%d <this server>\n", port, port)
+	}
+	return nil
+}
+
+// webReachable reports whether the web UI accepts connections.
+func webReachable(port int) bool {
+	c, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), 2*time.Second)
+	if err != nil {
+		return false
+	}
+	c.Close()
+	return true
+}

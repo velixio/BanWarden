@@ -79,6 +79,9 @@ Section "BanWarden"
   WriteRegDWORD HKLM "${ARP}" "NoModify" 1
   WriteRegDWORD HKLM "${ARP}" "NoRepair" 1
 
+  ; Start menu entry that opens the web UI
+  CreateShortcut "$SMPROGRAMS\BanWarden.lnk" "$INSTDIR\banwarden.exe" "ui" "$INSTDIR\banwarden.exe" 0 SW_SHOWMINIMIZED
+
   DetailPrint "Installing and starting the service"
   nsExec::ExecToLog '"$INSTDIR\banwarden.exe" install'
   Pop $0
@@ -96,6 +99,7 @@ Section "Uninstall"
   nsExec::ExecToLog '"$INSTDIR\banwarden.exe" uninstall'
   Pop $0
 
+  Delete "$SMPROGRAMS\BanWarden.lnk"
   Delete "$INSTDIR\banwarden.exe"
   Delete "$INSTDIR\LICENSE-EvlWatcher.txt"
   Delete "$INSTDIR\README.md"

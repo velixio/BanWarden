@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -92,22 +93,28 @@ func pause() {
 	fmt.Scanln()
 }
 
-// doubleClicked installs the service. Without Administrator rights it
-// starts itself again elevated, which shows the Windows permission prompt.
+// relaunchElevated starts this exe again with Administrator rights, which
+// shows the Windows permission prompt.
+func relaunchElevated(arg string) error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	verb, _ := windows.UTF16PtrFromString("runas")
+	file, _ := windows.UTF16PtrFromString(exe)
+	args, _ := windows.UTF16PtrFromString(arg)
+	dir, _ := windows.UTF16PtrFromString(filepath.Dir(exe))
+	return windows.ShellExecute(0, verb, file, args, dir, windows.SW_SHOWNORMAL)
+}
+
+// doubleClicked installs the service and opens the web UI. Without
+// Administrator rights it starts itself again elevated.
 func doubleClicked() {
 	if windows.GetCurrentProcessToken().IsElevated() {
 		setup()
 		return
 	}
-	exe, err := os.Executable()
-	if err == nil {
-		verb, _ := windows.UTF16PtrFromString("runas")
-		file, _ := windows.UTF16PtrFromString(exe)
-		args, _ := windows.UTF16PtrFromString(setupArg)
-		dir, _ := windows.UTF16PtrFromString(filepath.Dir(exe))
-		err = windows.ShellExecute(0, verb, file, args, dir, windows.SW_SHOWNORMAL)
-	}
-	if err != nil {
+	if err := relaunchElevated(setupArg); err != nil {
 		fmt.Println("BanWarden could not ask for Administrator rights:", err)
 		fmt.Println(`Right-click banwarden.exe, choose "Run as administrator" and try again.`)
 		pause()
@@ -124,6 +131,14 @@ func setup() {
 		fmt.Println()
 		fmt.Println("BanWarden now runs in the background and starts with Windows.")
 		fmt.Println(`To remove it, run "banwarden.exe uninstall" in an Administrator terminal.`)
+		fmt.Println()
+		// the service needs a moment until the web UI answers
+		for i := 0; i < 20 && !webReachable(core.DefaultWebPort); i++ {
+			time.Sleep(500 * time.Millisecond)
+		}
+		if err := openUI(); err != nil {
+			fmt.Println("The web UI could not be opened:", err)
+		}
 	}
 	pause()
 }
@@ -410,4 +425,10 @@ func scanNote(out io.Writer, cache map[string][]core.Event, cacheErr map[string]
 			fmt.Fprintln(out, `  auditpol /set /subcategory:"Logon" /failure:enable`)
 		}
 	}
+}
+
+// ---------------------------------------------------------------- web UI
+
+func openBrowser(url string) error {
+	return exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", url).Start()
 }

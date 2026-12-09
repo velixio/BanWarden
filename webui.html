@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BanWarden</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --panel: #ffffff; --line: #e2e5ea; --text: #1c2330; --muted: #667085;
+    --accent: #2456d6; --accent-text: #ffffff; --danger: #c62f2f; --ok: #1a8f4c; --warn: #b26a00;
+    --chip: #eef1f6; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12151b; --panel: #1b2029; --line: #2b323f; --text: #e6e9ef; --muted: #98a2b3;
+      --accent: #6b93ff; --accent-text: #0d1117; --danger: #ff7b72; --ok: #4cc38a; --warn: #f0b354;
+      --chip: #262d39;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 1040px; margin: 0 auto; padding: 20px 16px 48px; }
+  header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+  h1 { font-size: 22px; margin: 0; letter-spacing: -0.01em; }
+  h2 { font-size: 15px; margin: 0; }
+  .muted { color: var(--muted); }
+  .small { font-size: 13px; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px;
+          background: var(--chip); font-size: 13px; font-weight: 600; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .pill.ok .dot { background: var(--ok); } .pill.bad .dot { background: var(--danger); }
+  .spacer { flex: 1; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .stat, section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+  .stat { padding: 12px 14px; }
+  .stat b { display: block; font-size: 26px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  section { margin-bottom: 16px; overflow: hidden; }
+  section > .head { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  section > .body { padding: 12px 14px; }
+  .scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 8px 14px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); font-weight: 600; }
+  tr:last-child td { border-bottom: 0; }
+  td.wrap { white-space: normal; }
+  td.right, th.right { text-align: right; }
+  .ip { font-family: var(--mono); font-size: 14px; }
+  .empty { padding: 18px 14px; color: var(--muted); }
+  form { display: flex; gap: 8px; flex-wrap: wrap; }
+  input[type=text] { flex: 1; min-width: 200px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px;
+                     background: var(--bg); color: var(--text); font: inherit; font-family: var(--mono); }
+  button { padding: 8px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel);
+           color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
+  button:hover { border-color: var(--muted); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+  button.danger { color: var(--danger); }
+  button.tiny { padding: 3px 10px; font-size: 13px; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #msg { margin-top: 10px; font-size: 14px; min-height: 20px; }
+  #msg.err { color: var(--danger); } #msg.good { color: var(--ok); }
+  .banner { padding: 10px 14px; border-radius: 10px; margin-bottom: 16px; border: 1px solid var(--danger); color: var(--danger); background: var(--panel); }
+  .tag { display: inline-block; padding: 1px 8px; border-radius: 999px; background: var(--chip); font-size: 12px; font-weight: 600; }
+  .tag.on { color: var(--ok); } .tag.off { color: var(--muted); }
+  pre { margin: 0; padding: 12px 14px; max-height: 340px; overflow: auto; font: 12.5px/1.5 var(--mono); white-space: pre-wrap; word-break: break-word; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chips span { font-family: var(--mono); font-size: 13px; background: var(--chip); padding: 2px 8px; border-radius: 6px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>BanWarden</h1>
+    <span id="state" class="pill"><span class="dot"></span><span id="stateText">Connecting</span></span>
+    <span class="spacer"></span>
+    <span id="meta" class="muted small"></span>
+  </header>
+
+  <div id="banner" class="banner" hidden></div>
+
+  <div class="stats">
+    <div class="stat"><b id="nTemp">–</b><span class="muted small">Temporary bans</span></div>
+    <div class="stat"><b id="nPerma">–</b><span class="muted small">Permanent bans</span></div>
+    <div class="stat"><b id="nRules">–</b><span class="muted small">Active rules</span></div>
+    <div class="stat"><b id="interval">–</b><span class="muted small">Seconds between checks</span></div>
+  </div>
+
+  <section>
+    <div class="head"><h2>Ban or unban an address</h2></div>
+    <div class="body">
+      <form id="form">
+        <input id="ip" type="text" placeholder="203.0.113.5 or 2001:db8::5" aria-label="IP address" autocomplete="off" spellcheck="false">
+        <button class="primary" type="submit" data-action="ban">Ban permanently</button>
+        <button type="submit" data-action="unban">Unban</button>
+      </form>
+      <div id="msg" role="status"></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="head"><h2>Temporary bans</h2><span class="muted small">lifted automatically</span></div>
+    <div class="scroll"><table id="temp"></table></div>
+  </section>
+
+  <section>
+    <div class="head"><h2>Permanent bans</h2><span class="muted small">stay until you unban them</span></div>
+    <div class="scroll"><table id="perma"></table></div>
+  </section>
+
+  <section>
+    <div class="head"><h2>Rules</h2><span class="muted small">edit them in config.xml, it is reloaded when saved</span></div>
+    <div class="scroll"><table id="rules"></table></div>
+  </section>
+
+  <section>
+    <div class="head"><h2>Whitelist</h2><span class="muted small">never banned</span></div>
+    <div class="body"><div id="white" class="chips"></div></div>
+  </section>
+
+  <section>
+    <div class="head"><h2>Activity</h2><span class="muted small">newest first</span></div>
+    <pre id="log"></pre>
+  </section>
+
+  <p id="foot" class="muted small"></p>
+</main>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+let busy = false;
+
+function el(tag, props, ...kids) {
+  const n = document.createElement(tag);
+  Object.assign(n, props || {});
+  for (const k of kids) n.append(k);
+  return n;
+}
+
+function left(until, now) {
+  let s = Math.max(0, Math.round((new Date(until) - now) / 1000));
+  if (s < 60) return s + " s";
+  if (s < 3600) return Math.ceil(s / 60) + " min";
+  return Math.floor(s / 3600) + " h " + Math.round((s % 3600) / 60) + " min";
+}
+
+function seconds(s) {
+  if (s % 3600 === 0 && s >= 3600) return s / 3600 + " h";
+  if (s % 60 === 0 && s >= 60) return s / 60 + " min";
+  return s + " s";
+}
+
+function fill(table, heads, rows, emptyText) {
+  table.replaceChildren();
+  if (!rows.length) {
+    table.append(el("tbody", null, el("tr", null, el("td", { className: "empty", textContent: emptyText }))));
+    return;
+  }
+  table.append(el("thead", null, el("tr", null, ...heads.map(h =>
+    el("th", { textContent: h.replace(/^>/, ""), className: h.startsWith(">") ? "right" : "" })))));
+  table.append(el("tbody", null, ...rows.map(cells => el("tr", null, ...cells))));
+}
+
+function unbanButton(ip) {
+  const b = el("button", { className: "tiny danger", textContent: "Unban", type: "button" });
+  b.setAttribute("aria-label", "Unban " + ip);
+  b.onclick = () => send("unban", ip);
+  return el("td", { className: "right" }, b);
+}
+
+function render(d) {
+  const now = new Date(d.now);
+  $("state").className = "pill ok";
+  $("stateText").textContent = "Running";
+  $("meta").textContent = "Version " + d.version + " · " + ({ windows: "Windows", linux: "Linux", darwin: "macOS" }[d.system] || d.system);
+  $("nTemp").textContent = d.temp.length;
+  $("nPerma").textContent = d.perma.length;
+  $("nRules").textContent = d.rules.filter(r => r.active).length;
+  $("interval").textContent = d.checkInterval || "–";
+
+  const banner = $("banner");
+  banner.hidden = !d.configError;
+  banner.textContent = d.configError ? "config.xml has a problem, the previous rules stay in use: " + d.configError : "";
+
+  fill($("temp"), ["Address", "Rule", "Time left", ">"], d.temp.map(b => [
+    el("td", { className: "ip", textContent: b.ip }),
+    el("td", { textContent: b.rule || "" }),
+    el("td", { textContent: left(b.until, now) }),
+    unbanButton(b.ip),
+  ]), "No temporary bans.");
+
+  fill($("perma"), ["Address", "Since", "Reason", ">"], d.perma.map(b => [
+    el("td", { className: "ip", textContent: b.ip }),
+    el("td", { textContent: new Date(b.since).toLocaleDateString() }),
+    el("td", { className: "wrap", textContent: b.reason || "" }),
+    unbanButton(b.ip),
+  ]), "No permanent bans.");
+
+  fill($("rules"), ["Rule", "State", "Ban after", "Ban lasts", "Permanent after", "Log"], d.rules.map(r => [
+    el("td", { textContent: r.name }),
+    el("td", null, el("span", { className: "tag " + (r.active ? "on" : "off"), textContent: r.active ? "Active" : "Off" })),
+    el("td", { textContent: r.trigger + " hits in " + seconds(r.age) }),
+    el("td", { textContent: seconds(r.lockTime) }),
+    el("td", { textContent: r.permaBanCount > 0 ? r.permaBanCount + " bans" : "never" }),
+    el("td", { className: "wrap small muted", textContent: (r.logs || []).join(", ") }),
+  ]), "No rules in config.xml.");
+
+  const white = $("white");
+  white.replaceChildren(...(d.whitelist.length ? d.whitelist.map(w => el("span", { textContent: w }))
+    : [el("span", { textContent: "empty" })]));
+
+  const pending = d.pending.length ? ["Waiting for the next check: " + d.pending.join(", "), ""] : [];
+  $("log").textContent = pending.concat(d.log).join("\n") || "Nothing logged yet.";
+  $("foot").textContent = "Data folder: " + d.dataDir;
+}
+
+async function refresh() {
+  try {
+    const r = await fetch("/api/status");
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    render(await r.json());
+  } catch (e) {
+    $("state").className = "pill bad";
+    $("stateText").textContent = "Service not reachable";
+  }
+}
+
+function say(text, kind) {
+  $("msg").textContent = text;
+  $("msg").className = kind || "";
+}
+
+async function send(action, ip) {
+  if (busy) return;
+  busy = true;
+  try {
+    const r = await fetch("/api/" + action, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-BanWarden": "1" },
+      body: JSON.stringify({ ip }),
+    });
+    const d = await r.json();
+    if (!r.ok) { say(d.error || "Request failed.", "err"); return; }
+    say((action === "ban" ? "Banned " : "Unbanned ") + ip + ". The firewall is updated within a few seconds.", "good");
+    $("ip").value = "";
+    setTimeout(refresh, 1500);
+    setTimeout(refresh, 5000);
+  } catch (e) {
+    say("The service did not answer.", "err");
+  } finally {
+    busy = false;
+  }
+}
+
+$("form").addEventListener("submit", ev => {
+  ev.preventDefault();
+  const ip = $("ip").value.trim();
+  if (!ip) { say("Enter an IP address first.", "err"); $("ip").focus(); return; }
+  send(ev.submitter ? ev.submitter.dataset.action : "ban", ip);
+});
+
+refresh();
+setInterval(() => { if (!document.hidden) refresh(); }, 5000);
+</script>
+</body>
+</html>

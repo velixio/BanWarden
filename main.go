@@ -28,6 +28,7 @@ import (
 //	defaultConfig                          the rules written to a new config.xml
 //	readEvents, explainLogError, scanNote  the log source
 //	firewall (sync), removeAllRules        the firewall
+//	openBrowser                            for the web UI (webui.go)
 
 const (
 	version = "1.0.0"
@@ -53,6 +54,7 @@ func usage() string {
   NAME ban <ip>     ban an address permanently
   NAME unban <ip>   remove an address from all ban lists
   NAME run          run in this window instead of as a service
+  NAME ui           open the web UI in the browser
 
 ` + platformUsage
 	return strings.ReplaceAll(text, "NAME", exeName)
@@ -93,6 +95,8 @@ func main() {
 		err = queueRequest(os.Args[1:])
 	case "run":
 		err = runForeground()
+	case "ui", "web":
+		err = openUI()
 	case "version", "-v", "--version":
 		fmt.Println(version)
 	default:
@@ -125,6 +129,7 @@ type app struct {
 	cycle    int
 
 	logMu sync.Mutex
+	wake  chan struct{} // the web UI asks for a check right now
 }
 
 func (a *app) path(name string) string { return filepath.Join(a.dir, name) }
@@ -138,6 +143,7 @@ func newApp(interactive bool) (*app, error) {
 		started:     time.Now(),
 		lastSeen:    map[string]time.Time{},
 		logErr:      map[string]string{},
+		wake:        make(chan struct{}, 1),
 	}
 	if dirErr != nil {
 		a.logf("data folder: %v", dirErr)
@@ -215,6 +221,7 @@ func (a *app) logf(format string, args ...any) {
 func (a *app) loop(ctx context.Context) {
 	a.stop = ctx
 	a.logf("BanWarden %s started, data folder %s, %d address(es) on the ban list", version, a.dir, len(a.eng.BanList()))
+	a.startWeb(ctx)
 	for {
 		a.safeCycle()
 		select {
@@ -223,7 +230,16 @@ func (a *app) loop(ctx context.Context) {
 			a.logf("BanWarden stopped, firewall rules stay active")
 			return
 		case <-time.After(time.Duration(a.cfg.CheckInterval) * time.Second):
+		case <-a.wake:
 		}
+	}
+}
+
+// wakeUp makes the loop run a check now instead of at the next interval.
+func (a *app) wakeUp() {
+	select {
+	case a.wake <- struct{}{}:
+	default:
 	}
 }
 
@@ -365,15 +381,7 @@ func queueRequest(args []string) error {
 	if _, statErr := os.Stat(dir); statErr != nil {
 		return err
 	}
-	f, err := os.OpenFile(filepath.Join(dir, requestsFileName), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-	if err != nil {
-		return err
-	}
-	_, err = fmt.Fprintf(f, "%s %s\n", strings.ToLower(args[0]), ip.Unmap())
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
+	if err := appendRequest(dir, strings.ToLower(args[0]), ip.Unmap().WithZone("")); err != nil {
 		return err
 	}
 	fmt.Printf("Queued: %s %s. The running service applies it at its next check (about 30 seconds).\n", strings.ToLower(args[0]), ip.Unmap())

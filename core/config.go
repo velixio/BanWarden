@@ -23,6 +23,10 @@ var DefaultConfigXML []byte
 //go:embed config_unix.xml
 var UnixConfigXML []byte
 
+// DefaultWebPort is used when config.xml has no <WebPort>. Old config
+// files therefore get the web UI too; <WebPort>0</WebPort> turns it off.
+const DefaultWebPort = 7878
+
 // Task is one detection rule: which logs to read and how to find an attacker IP.
 type Task struct {
 	Name          string
@@ -39,18 +43,21 @@ type Task struct {
 
 // Config is the parsed config.xml.
 type Config struct {
-	LogLevel      string
-	CheckInterval int // seconds between scans
-	Whitelist     *Whitelist
-	Banlist       []netip.Addr // permanent bans listed in config.xml
-	Tasks         []*Task
-	Warnings      []string // rules that were skipped, with the reason
+	LogLevel         string
+	CheckInterval    int // seconds between scans
+	WebPort          int // port of the web UI on 127.0.0.1, 0 = off
+	Whitelist        *Whitelist
+	WhitelistEntries []string     // the whitelist as written in config.xml
+	Banlist          []netip.Addr // permanent bans listed in config.xml
+	Tasks            []*Task
+	Warnings         []string // rules that were skipped, with the reason
 }
 
 type xmlConfig struct {
 	Global struct {
 		LogLevel      string `xml:"LogLevel"`
 		CheckInterval string `xml:"CheckInterval"`
+		WebPort       string `xml:"WebPort"`
 		WhiteList     string `xml:"WhiteList"`
 		Banlist       string `xml:"Banlist"`
 	} `xml:"Global"`
@@ -91,6 +98,11 @@ func ParseConfig(data []byte) (*Config, error) {
 	c := &Config{
 		LogLevel:      strings.TrimSpace(x.Global.LogLevel),
 		CheckInterval: atoiDefault(x.Global.CheckInterval, 30),
+		WebPort:       atoiDefault(x.Global.WebPort, DefaultWebPort),
+	}
+	if c.WebPort < 0 || c.WebPort > 65535 {
+		c.Warnings = append(c.Warnings, "WebPort is not a port number, the web UI is off")
+		c.WebPort = 0
 	}
 	if c.CheckInterval < 5 {
 		c.CheckInterval = 5
@@ -103,6 +115,7 @@ func ParseConfig(data []byte) (*Config, error) {
 		}
 	}
 	wl, bad := NewWhitelist(patterns)
+	c.WhitelistEntries = append([]string{}, patterns...)
 	c.Whitelist = wl
 	for _, b := range bad {
 		c.Warnings = append(c.Warnings, "whitelist entry ignored: "+b)
