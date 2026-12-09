@@ -97,12 +97,14 @@ starts again on its own once the file is fixed.
 ## Build
 
 ```
-go test ./...
-GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o dist/banwarden.exe .
-GOOS=windows GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o dist/banwarden-arm64.exe .
+make build       # exes for x64 and arm64 into dist/
+make installers  # EXE installer and MSI into dist/ (needs nsis and wixl)
+make test        # gofmt check, vet and unit tests
+make kill        # stop BanWarden processes and builds started from this folder
+make clean       # kill, then remove dist/
 ```
 
-The EXE installer and the MSI are built on Linux with `packaging/installer/build.sh`.
+`make installers` runs `packaging/installer/build.sh`.
 
 On Windows, in a terminal started as Administrator, the integration tests
 use the real firewall and event log (they create and remove their own test
