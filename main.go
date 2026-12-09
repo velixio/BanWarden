@@ -144,6 +144,7 @@ type app struct {
 	cycle    int
 
 	attempts *attemptLog // what the rules found, for the web UI
+	hub      *hub        // tells the open web UI pages that something changed
 
 	logMu sync.Mutex
 	wake  chan struct{} // the web UI asks for a check right now
@@ -162,6 +163,7 @@ func newApp(interactive bool) (*app, error) {
 		logErr:      map[string]string{},
 		wake:        make(chan struct{}, 1),
 		attempts:    newAttemptLog(),
+		hub:         &hub{},
 	}
 	if dirErr != nil {
 		a.logf("data folder: %v", dirErr)
@@ -272,6 +274,7 @@ func (a *app) safeCycle() {
 }
 
 func (a *app) runCycle(now time.Time) {
+	defer a.hub.poke()
 	first := a.cycle == 0
 	a.cycle++
 

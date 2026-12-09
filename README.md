@@ -77,7 +77,9 @@ BanWarden turns the pf firewall on if it is off. The data folder is
 
 ## Web UI
 
-The service has a small web page with these tabs:
+The service has a web page that fills the browser window like an app. It
+is live: the service sends every change to the open page (WebSocket), the
+page does not ask on a timer. It has these sections:
 
 - **Bans**: temporary and permanent bans, ban and unban an address.
 - **Activity**: the failed login attempts of the last 24 hours per address

@@ -37,8 +37,10 @@ var webPage []byte
 type webUI struct {
 	dir      string
 	port     int
-	wake     func()      // asks the service to run a check now
-	attempts *attemptLog // shared with the service, has its own lock
+	wake     func()          // asks the service to run a check now
+	attempts *attemptLog     // shared with the service, has its own lock
+	done     <-chan struct{} // closed when the service stops
+	hub      *hub            // tells the open pages that something changed
 }
 
 // startWeb starts the web UI if it is enabled. Problems are logged and do
@@ -53,7 +55,7 @@ func (a *app) startWeb(ctx context.Context) {
 		a.logf("web UI not started: %v (change <WebPort> in config.xml)", err)
 		return
 	}
-	ui := &webUI{dir: a.dir, port: port, wake: a.wakeUp, attempts: a.attempts}
+	ui := &webUI{dir: a.dir, port: port, wake: a.wakeUp, attempts: a.attempts, done: ctx.Done(), hub: a.hub}
 	srv := &http.Server{Handler: ui.handler(), ReadHeaderTimeout: 10 * time.Second}
 	go srv.Serve(ln)
 	go func() {
@@ -67,10 +69,13 @@ func (ui *webUI) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self' ws://"+r.Host+"; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 		w.Write(webPage)
 	})
-	mux.HandleFunc("GET /api/status", ui.status)
+	mux.HandleFunc("GET /api/status", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, ui.buildStatus(time.Now()))
+	})
+	mux.HandleFunc("GET /api/live", ui.live)
 	mux.HandleFunc("POST /api/ban", ui.request("ban"))
 	mux.HandleFunc("POST /api/unban", ui.request("unban"))
 	mux.HandleFunc("POST /api/whitelist", ui.whitelist)
@@ -133,8 +138,8 @@ type webStatus struct {
 	Attempts      []attemptGroup `json:"attempts"`
 }
 
-func (ui *webUI) status(w http.ResponseWriter, _ *http.Request) {
-	now := time.Now()
+// buildStatus collects everything the page shows.
+func (ui *webUI) buildStatus(now time.Time) webStatus {
 	st := webStatus{
 		Version: version, System: runtime.GOOS, DataDir: ui.dir, Now: now,
 		Whitelist: []string{}, Temp: []webBan{}, Perma: []webBan{}, Pending: []string{}, Rules: []webRule{},
@@ -190,7 +195,7 @@ func (ui *webUI) status(w http.ResponseWriter, _ *http.Request) {
 	}
 
 	st.Log = tailLines(filepath.Join(ui.dir, "banwarden.log"), logTailBytes)
-	writeJSON(w, http.StatusOK, st)
+	return st
 }
 
 // tailLines returns the last lines of a file, newest first.
@@ -253,6 +258,7 @@ func (ui *webUI) request(action string) http.HandlerFunc {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
+		ui.hub.poke() // the pages show the request as waiting
 		if ui.wake != nil {
 			ui.wake()
 		}

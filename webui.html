@@ -6,186 +6,208 @@
 <title>BanWarden</title>
 <style>
   :root {
-    --bg: #f4f5f7; --panel: #ffffff; --line: #e2e5ea; --text: #1c2330; --muted: #667085;
+    --bg: #f4f5f7; --panel: #ffffff; --side: #eceef2; --line: #e2e5ea; --text: #1c2330; --muted: #667085;
     --accent: #2456d6; --accent-text: #ffffff; --danger: #c62f2f; --ok: #1a8f4c; --warn: #a15c00;
-    --chip: #eef1f6; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --chip: #eef1f6; --hover: #f6f7f9; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #12151b; --panel: #1b2029; --line: #2b323f; --text: #e6e9ef; --muted: #98a2b3;
+      --bg: #12151b; --panel: #181c24; --side: #0f1217; --line: #2b323f; --text: #e6e9ef; --muted: #98a2b3;
       --accent: #6b93ff; --accent-text: #0d1117; --danger: #ff7b72; --ok: #4cc38a; --warn: #f0b354;
-      --chip: #262d39;
+      --chip: #262d39; --hover: #1f242e;
     }
   }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text);
-         font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-  main { max-width: 1040px; margin: 0 auto; padding: 20px 16px 48px; }
-  header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
-  h1 { font-size: 22px; margin: 0; letter-spacing: -0.01em; }
-  h2 { font-size: 15px; margin: 0; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--panel); color: var(--text); overflow: hidden;
+         font: 13px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .app { display: grid; grid-template-columns: 190px minmax(0, 1fr); height: 100%; }
+
+  /* ---- side bar */
+  aside { background: var(--side); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+  .brand { padding: 12px 14px 10px; font-size: 15px; font-weight: 700; letter-spacing: -0.01em; }
+  nav { display: flex; flex-direction: column; gap: 1px; padding: 0 6px; }
+  nav button { display: flex; align-items: center; border: 0; border-radius: 6px; background: none; padding: 6px 8px;
+               color: var(--text); text-align: left; font-weight: 500; }
+  nav button:hover { background: var(--chip); }
+  nav button[aria-selected=true] { background: var(--accent); color: var(--accent-text); }
+  nav .count { margin-left: auto; padding: 0 6px; border-radius: 999px; background: var(--chip); font-size: 11px;
+               color: var(--muted); font-variant-numeric: tabular-nums; }
+  nav button[aria-selected=true] .count { background: transparent; color: inherit; }
+  .sidefoot { margin-top: auto; padding: 10px 14px; border-top: 1px solid var(--line); display: grid; gap: 4px; font-size: 12px; color: var(--muted);
+              overflow-wrap: anywhere; }
+  .live { display: flex; align-items: center; gap: 6px; font-weight: 600; color: var(--text); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
+  .live.ok .dot { background: var(--ok); } .live.bad .dot { background: var(--danger); }
+
+  /* ---- main area */
+  .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .top { display: flex; align-items: center; gap: 18px; padding: 0 14px; height: 40px; flex: none; border-bottom: 1px solid var(--line); }
+  .top h1 { font-size: 14px; margin: 0; }
+  .stats { display: flex; gap: 16px; margin-left: auto; color: var(--muted); white-space: nowrap; overflow: hidden; }
+  .stats b { color: var(--text); font-variant-numeric: tabular-nums; margin-right: 4px; }
+  .banner { padding: 6px 14px; color: var(--danger); border-bottom: 1px solid var(--line); flex: none; }
+  .view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .bar { display: flex; align-items: center; gap: 6px; padding: 6px 14px; border-bottom: 1px solid var(--line); flex: none; flex-wrap: wrap; }
+  .bar h2 { font-size: 12px; margin: 0; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); font-weight: 600; }
+  .bar .n { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .split { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; }
+  .pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .pane + .pane { border-left: 1px solid var(--line); }
+  .scroll { flex: 1; min-height: 0; overflow: auto; }
+  .pad { padding: 10px 14px; }
+  .status { display: flex; gap: 14px; align-items: center; height: 26px; padding: 0 14px; border-top: 1px solid var(--line);
+            flex: none; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; }
+  .msg { overflow: hidden; text-overflow: ellipsis; }
+  .msg.err { color: var(--danger); } .msg.good { color: var(--ok); }
+
   .muted { color: var(--muted); }
-  .small { font-size: 13px; }
-  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px;
-          background: var(--chip); font-size: 13px; font-weight: 600; }
-  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
-  .pill.ok .dot { background: var(--ok); } .pill.bad .dot { background: var(--danger); }
   .spacer { flex: 1; }
-  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; }
-  .stat, section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
-  .stat { padding: 12px 14px; }
-  .stat b { display: block; font-size: 26px; line-height: 1.1; font-variant-numeric: tabular-nums; }
-
-  nav { display: flex; gap: 4px; margin-bottom: 16px; border-bottom: 1px solid var(--line); overflow-x: auto; }
-  nav button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 9px 14px;
-               color: var(--muted); white-space: nowrap; margin-bottom: -1px; }
-  nav button:hover { color: var(--text); border-color: var(--line); }
-  nav button[aria-selected=true] { color: var(--accent); border-bottom-color: var(--accent); }
-  nav .count { margin-left: 6px; padding: 0 7px; border-radius: 999px; background: var(--chip); font-size: 12px; color: var(--muted); }
-
-  section { margin-bottom: 16px; overflow: hidden; }
-  section > .head { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
-  section > .body { padding: 12px 14px; }
-  .scroll { overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; }
-  th, td { text-align: left; padding: 8px 14px; border-bottom: 1px solid var(--line); white-space: nowrap; }
-  th { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); font-weight: 600; }
-  tr:last-child td { border-bottom: 0; }
+  th, td { text-align: left; padding: 4px 14px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { position: sticky; top: 0; z-index: 1; background: var(--panel); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em;
+       color: var(--muted); font-weight: 600; box-shadow: 0 1px 0 var(--line); }
+  tbody tr:hover td { background: var(--hover); }
   td.wrap { white-space: normal; }
   td.right, th.right { text-align: right; }
-  td.num { font-variant-numeric: tabular-nums; }
-  .ip { font-family: var(--mono); font-size: 14px; }
-  .empty { padding: 18px 14px; color: var(--muted); white-space: normal; }
-  form { display: flex; gap: 8px; flex-wrap: wrap; }
-  form.gap { margin-top: 12px; }
-  input[type=text], select { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px;
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .ip { font-family: var(--mono); }
+  .empty { padding: 14px; color: var(--muted); white-space: normal; border: 0; }
+  form { display: contents; }
+  input[type=text], select { height: 26px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px;
                      background: var(--bg); color: var(--text); font: inherit; }
-  input[type=text] { flex: 1; min-width: 200px; font-family: var(--mono); }
-  button { padding: 8px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel);
+  input[type=text] { width: 260px; max-width: 100%; font-family: var(--mono); }
+  button { height: 26px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel);
            color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
   button:hover { border-color: var(--muted); }
   button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
   button.danger { color: var(--danger); }
-  button.tiny { padding: 3px 10px; font-size: 13px; }
+  button.tiny { height: 20px; padding: 0 8px; font-size: 12px; }
   button:disabled { opacity: 0.5; cursor: default; }
-  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .msg { margin-top: 10px; font-size: 14px; min-height: 20px; }
-  .msg.err { color: var(--danger); } .msg.good { color: var(--ok); }
-  .banner { padding: 10px 14px; border-radius: 10px; margin-bottom: 16px; border: 1px solid var(--danger); color: var(--danger); background: var(--panel); }
-  .tag { display: inline-block; padding: 1px 8px; border-radius: 999px; background: var(--chip); font-size: 12px; font-weight: 600; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .tag { display: inline-block; padding: 0 7px; border-radius: 999px; background: var(--chip); font-size: 11px; font-weight: 600; }
   .tag.on { color: var(--ok); } .tag.off { color: var(--muted); } .tag.banned { color: var(--danger); } .tag.watching { color: var(--warn); }
-  pre { margin: 0; padding: 12px 14px; max-height: 520px; overflow: auto; font: 12.5px/1.5 var(--mono); white-space: pre-wrap; word-break: break-word; }
+  pre { margin: 0; padding: 8px 14px; font: 12px/1.5 var(--mono); white-space: pre-wrap; word-break: break-word; }
   .chips { display: flex; gap: 6px; flex-wrap: wrap; }
-  .chips > span { font-family: var(--mono); font-size: 13px; background: var(--chip); padding: 2px 4px 2px 8px; border-radius: 6px;
+  .chips > span { font-family: var(--mono); background: var(--chip); padding: 2px 4px 2px 8px; border-radius: 6px;
                   display: inline-flex; align-items: center; gap: 4px; }
-  .chips button { border: 0; background: none; padding: 0 5px; font-size: 15px; line-height: 1.3; color: var(--muted); border-radius: 4px; }
+  .chips button { border: 0; background: none; height: auto; padding: 0 5px; font-size: 14px; line-height: 1.3; color: var(--muted); border-radius: 4px; }
   .chips button:hover { color: var(--danger); }
-  .actions { display: inline-flex; gap: 6px; }
+  .actions { display: inline-flex; gap: 4px; }
   [hidden] { display: none !important; }
+
+  @media (max-width: 760px) {
+    .app { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
+    aside { flex-direction: row; align-items: center; border-right: 0; border-bottom: 1px solid var(--line); overflow-x: auto; }
+    .brand { padding: 8px 10px; }
+    nav { flex-direction: row; padding: 4px; }
+    nav .count { margin-left: 6px; }
+    .sidefoot { margin: 0 0 0 auto; border: 0; padding: 0 10px; }
+    .sidefoot .extra, .stats { display: none; }
+    .split { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
+    .pane + .pane { border-left: 0; border-top: 1px solid var(--line); }
+  }
 </style>
 </head>
 <body>
-<main>
-  <header>
-    <h1>BanWarden</h1>
-    <span id="state" class="pill"><span class="dot"></span><span id="stateText">Connecting</span></span>
-    <span class="spacer"></span>
-    <span id="meta" class="muted small"></span>
-  </header>
+<div class="app">
+  <aside>
+    <div class="brand">BanWarden</div>
+    <nav role="tablist" aria-label="Sections">
+      <button role="tab" data-tab="bans" type="button">Bans<span id="tabBans" class="count"></span></button>
+      <button role="tab" data-tab="activity" type="button">Activity<span id="tabAttempts" class="count" hidden></span></button>
+      <button role="tab" data-tab="whitelist" type="button">Whitelist<span id="tabWhite" class="count"></span></button>
+      <button role="tab" data-tab="rules" type="button">Rules<span id="tabRules" class="count"></span></button>
+      <button role="tab" data-tab="log" type="button">Log</button>
+    </nav>
+    <div class="sidefoot">
+      <span id="state" class="live"><span class="dot"></span><span id="stateText">Connecting</span></span>
+      <span id="meta" class="extra"></span>
+    </div>
+  </aside>
 
-  <div id="banner" class="banner" hidden></div>
+  <div class="main">
+    <div class="top">
+      <h1 id="title">Bans</h1>
+      <div class="stats">
+        <span><b id="nTemp">–</b>temporary</span>
+        <span><b id="nPerma">–</b>permanent</span>
+        <span><b id="nAttempts">–</b>failed attempts, last hour</span>
+        <span><b id="nRules">–</b>active rules</span>
+      </div>
+    </div>
+    <div id="banner" class="banner" hidden></div>
 
-  <div class="stats">
-    <div class="stat"><b id="nTemp">–</b><span class="muted small">Temporary bans</span></div>
-    <div class="stat"><b id="nPerma">–</b><span class="muted small">Permanent bans</span></div>
-    <div class="stat"><b id="nAttempts">–</b><span class="muted small">Failed attempts, last hour</span></div>
-    <div class="stat"><b id="nRules">–</b><span class="muted small">Active rules</span></div>
-  </div>
-
-  <nav role="tablist" aria-label="Sections">
-    <button role="tab" data-tab="bans" type="button">Bans</button>
-    <button role="tab" data-tab="activity" type="button">Activity<span id="tabAttempts" class="count" hidden></span></button>
-    <button role="tab" data-tab="whitelist" type="button">Whitelist</button>
-    <button role="tab" data-tab="rules" type="button">Rules</button>
-    <button role="tab" data-tab="log" type="button">Log</button>
-  </nav>
-
-  <div data-panel="bans" role="tabpanel">
-    <section>
-      <div class="head"><h2>Ban or unban an address</h2></div>
-      <div class="body">
+    <div class="view" data-panel="bans" role="tabpanel">
+      <div class="bar">
         <form id="form">
           <input id="ip" type="text" placeholder="203.0.113.5 or 2001:db8::5" aria-label="IP address" autocomplete="off" spellcheck="false">
           <button class="primary" type="submit" data-action="ban">Ban permanently</button>
           <button type="submit" data-action="unban">Unban</button>
         </form>
-        <div id="msg" class="msg" role="status"></div>
-      </div>
-    </section>
-    <section>
-      <div class="head"><h2>Temporary bans</h2><span class="muted small">lifted automatically</span></div>
-      <div class="scroll"><table id="temp"></table></div>
-    </section>
-    <section>
-      <div class="head"><h2>Permanent bans</h2><span class="muted small">stay until you unban them</span></div>
-      <div class="scroll"><table id="perma"></table></div>
-    </section>
-  </div>
-
-  <div data-panel="activity" role="tabpanel" hidden>
-    <section>
-      <div class="head">
-        <h2>Failed login attempts</h2><span class="muted small">last 24 hours, newest first</span>
         <span class="spacer"></span>
-        <label class="small muted" for="typeFilter">Type</label>
-        <select id="typeFilter" class="small"><option value="">All types</option></select>
-        <label class="small muted" for="stateFilter">State</label>
-        <select id="stateFilter" class="small">
-          <option value="">All</option><option value="watching">Not banned</option>
+        <input id="banFilter" type="text" placeholder="Find an address" aria-label="Find an address in the ban lists" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="split">
+        <div class="pane">
+          <div class="bar"><h2>Temporary</h2><span id="cTemp" class="n"></span><span class="spacer"></span><span class="muted">lifted automatically</span></div>
+          <div class="scroll"><table id="temp"></table></div>
+        </div>
+        <div class="pane">
+          <div class="bar"><h2>Permanent</h2><span id="cPerma" class="n"></span><span class="spacer"></span><span class="muted">stay until you unban them</span></div>
+          <div class="scroll"><table id="perma"></table></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="view" data-panel="activity" role="tabpanel" hidden>
+      <div class="bar">
+        <input id="actFilter" type="text" placeholder="Find an address" aria-label="Find an address" autocomplete="off" spellcheck="false">
+        <select id="typeFilter" aria-label="Type"><option value="">All types</option></select>
+        <select id="stateFilter" aria-label="State">
+          <option value="">All states</option><option value="watching">Not banned</option>
           <option value="banned">Banned</option><option value="whitelisted">Whitelisted</option>
         </select>
+        <span id="cAct" class="n"></span>
+        <span class="spacer"></span>
+        <span class="muted">failed logins, last 24 hours, since the service started</span>
       </div>
       <div class="scroll"><table id="attempts"></table></div>
-      <div class="body"><div id="actMsg" class="msg" role="status"></div>
-        <span class="muted small">Every line is one address trying one kind of login. The list starts empty when the service starts.</span></div>
-    </section>
-  </div>
+    </div>
 
-  <div data-panel="whitelist" role="tabpanel" hidden>
-    <section>
-      <div class="head"><h2>Whitelist</h2><span class="muted small">never banned, also saved in config.xml</span></div>
-      <div class="body">
-        <div id="white" class="chips"></div>
-        <form id="whiteForm" class="gap">
+    <div class="view" data-panel="whitelist" role="tabpanel" hidden>
+      <div class="bar">
+        <form id="whiteForm">
           <input id="whiteEntry" type="text" placeholder="203.0.113.5, 10.0.0.0/8 or 192.168.*" aria-label="Address, range or pattern to whitelist" autocomplete="off" spellcheck="false">
-          <button type="submit">Add to whitelist</button>
+          <button class="primary" type="submit">Add to whitelist</button>
         </form>
-        <div id="whiteMsg" class="msg" role="status"></div>
+        <span class="spacer"></span>
+        <span class="muted">never banned, saved in config.xml</span>
       </div>
-    </section>
-  </div>
+      <div class="scroll pad"><div id="white" class="chips"></div></div>
+    </div>
 
-  <div data-panel="rules" role="tabpanel" hidden>
-    <section>
-      <div class="head"><h2>Rules</h2><span class="muted small">edit them in config.xml, it is reloaded when saved</span></div>
+    <div class="view" data-panel="rules" role="tabpanel" hidden>
       <div class="scroll"><table id="rules"></table></div>
-    </section>
-  </div>
+      <div class="bar" style="border-top:1px solid var(--line);border-bottom:0"><span class="muted">Edit the rules in config.xml, it is reloaded when saved.</span></div>
+    </div>
 
-  <div data-panel="log" role="tabpanel" hidden>
-    <section>
-      <div class="head"><h2>Log</h2><span class="muted small">what BanWarden did, newest first</span></div>
-      <pre id="log"></pre>
-    </section>
-  </div>
+    <div class="view" data-panel="log" role="tabpanel" hidden>
+      <div class="scroll"><pre id="log"></pre></div>
+    </div>
 
-  <p id="foot" class="muted small"></p>
-</main>
+    <div class="status">
+      <span id="msg" class="msg" role="status"></span>
+      <span class="spacer"></span>
+      <span id="foot"></span>
+    </div>
+  </div>
+</div>
 
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
-let busy = false, last = null;
+let busy = false, last = null, skew = 0; // skew: service clock minus this computer's clock
 
 function el(tag, props, ...kids) {
   const n = document.createElement(tag);
@@ -198,7 +220,10 @@ function el(tag, props, ...kids) {
 const tabs = [...document.querySelectorAll("nav [data-tab]")];
 function showTab(name) {
   if (!tabs.some(t => t.dataset.tab === name)) name = "bans";
-  for (const t of tabs) t.setAttribute("aria-selected", t.dataset.tab === name);
+  for (const t of tabs) {
+    t.setAttribute("aria-selected", t.dataset.tab === name);
+    if (t.dataset.tab === name) $("title").textContent = t.firstChild.textContent;
+  }
   for (const p of document.querySelectorAll("[data-panel]")) p.hidden = p.dataset.panel !== name;
   if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
 }
@@ -224,6 +249,20 @@ function seconds(s) {
   return s + " s";
 }
 
+// Cells that show a time keep it in data-left / data-ago, and one clock
+// in the page keeps their text current. Nothing is asked from the service.
+function timeCell(kind, when) {
+  const td = el("td", { className: "num" });
+  td.dataset[kind] = when;
+  return td;
+}
+function tick() {
+  const now = new Date(Date.now() + skew);
+  for (const n of document.querySelectorAll("[data-left]")) n.textContent = left(n.dataset.left, now);
+  for (const n of document.querySelectorAll("[data-ago]")) n.textContent = ago(n.dataset.ago, now);
+}
+setInterval(tick, 1000);
+
 function fill(table, heads, rows, emptyText) {
   table.replaceChildren();
   if (!rows.length) {
@@ -231,7 +270,7 @@ function fill(table, heads, rows, emptyText) {
     return;
   }
   table.append(el("thead", null, el("tr", null, ...heads.map(h =>
-    el("th", { textContent: h.replace(/^>/, ""), className: h.startsWith(">") ? "right" : "" })))));
+    el("th", { textContent: h.replace(/^[>#]/, ""), className: h.startsWith(">") ? "right" : h.startsWith("#") ? "num" : "" })))));
   table.append(el("tbody", null, ...rows.map(cells => el("tr", null, ...cells))));
 }
 
@@ -241,26 +280,50 @@ function actionButton(label, aria, fn, danger) {
   b.onclick = fn;
   return b;
 }
-const unbanCell = ip => el("td", { className: "right" }, actionButton("Unban", "Unban " + ip, () => send("unban", ip, "msg"), true));
+const unbanCell = ip => el("td", { className: "right" }, actionButton("Unban", "Unban " + ip, () => send("unban", ip), true));
 
 // ---- rendering
+function renderBans(d) {
+  const find = $("banFilter").value.trim().toLowerCase();
+  const match = b => !find || b.ip.includes(find);
+  const temp = d.temp.filter(match), perma = d.perma.filter(match);
+  $("cTemp").textContent = find ? temp.length + " of " + d.temp.length : d.temp.length;
+  $("cPerma").textContent = find ? perma.length + " of " + d.perma.length : d.perma.length;
+
+  fill($("temp"), ["Address", "Rule", "#Time left", ">"], temp.map(b => [
+    el("td", { className: "ip", textContent: b.ip }),
+    el("td", { textContent: b.rule || "" }),
+    timeCell("left", b.until),
+    unbanCell(b.ip),
+  ]), d.temp.length ? "No address matches." : "No temporary bans.");
+
+  fill($("perma"), ["Address", "Since", "Reason", ">"], perma.map(b => [
+    el("td", { className: "ip", textContent: b.ip }),
+    el("td", { textContent: new Date(b.since).toLocaleDateString() }),
+    el("td", { textContent: b.reason || "" }),
+    unbanCell(b.ip),
+  ]), d.perma.length ? "No address matches." : "No permanent bans.");
+  tick();
+}
+
 function renderAttempts(d) {
-  const now = new Date(d.now);
   const typeSel = $("typeFilter"), keep = typeSel.value;
   const types = [...new Set(d.attempts.map(a => a.type))].sort();
   typeSel.replaceChildren(el("option", { value: "", textContent: "All types" }),
     ...types.map(t => el("option", { value: t, textContent: t })));
   typeSel.value = types.includes(keep) ? keep : "";
-  const state = $("stateFilter").value;
+  const state = $("stateFilter").value, find = $("actFilter").value.trim().toLowerCase();
 
-  const rows = d.attempts.filter(a => (!typeSel.value || a.type === typeSel.value) && (!state || a.state === state));
+  const rows = d.attempts.filter(a => (!typeSel.value || a.type === typeSel.value) && (!state || a.state === state)
+    && (!find || a.ip.includes(find)));
+  $("cAct").textContent = rows.length === d.attempts.length ? rows.length + " addresses" : rows.length + " of " + d.attempts.length;
   const stateText = { banned: "Banned", whitelisted: "Whitelisted", watching: "Not banned" };
-  fill($("attempts"), ["Address", "Type", "Attempts", "Last hour", "Last seen", "State", ">"], rows.map(a => {
+  fill($("attempts"), ["Address", "Type", "#Attempts", "#Last hour", "#Last seen", "State", ">"], rows.map(a => {
     const acts = el("span", { className: "actions" });
-    if (a.state === "banned") acts.append(actionButton("Unban", "Unban " + a.ip, () => send("unban", a.ip, "actMsg"), true));
+    if (a.state === "banned") acts.append(actionButton("Unban", "Unban " + a.ip, () => send("unban", a.ip), true));
     if (a.state === "watching") {
-      acts.append(actionButton("Ban", "Ban " + a.ip, () => send("ban", a.ip, "actMsg"), true));
-      acts.append(actionButton("Whitelist", "Whitelist " + a.ip, () => changeWhitelist("add", a.ip, "actMsg")));
+      acts.append(actionButton("Ban", "Ban " + a.ip, () => send("ban", a.ip), true));
+      acts.append(actionButton("Whitelist", "Whitelist " + a.ip, () => changeWhitelist("add", a.ip)));
     }
     const type = el("td", { textContent: a.type });
     type.title = "Rule " + a.rule;
@@ -269,26 +332,28 @@ function renderAttempts(d) {
       type,
       el("td", { className: "num", textContent: a.count }),
       el("td", { className: "num", textContent: a.lastHour }),
-      el("td", { textContent: ago(a.last, now) }),
+      timeCell("ago", a.last),
       el("td", null, el("span", { className: "tag " + a.state, textContent: stateText[a.state] || a.state })),
       el("td", { className: "right" }, acts),
     ];
   }), d.attempts.length ? "Nothing matches this filter."
                          : "No failed login attempts seen since the service started. That is good news.");
+  tick();
 }
 
 function render(d) {
   last = d;
-  const now = new Date(d.now);
-  $("state").className = "pill ok";
-  $("stateText").textContent = "Running";
+  skew = new Date(d.now) - Date.now();
   $("meta").textContent = "Version " + d.version + " · " + ({ windows: "Windows", linux: "Linux", darwin: "macOS" }[d.system] || d.system)
     + (d.checkInterval ? " · checks every " + d.checkInterval + " s" : "");
+  const active = d.rules.filter(r => r.active).length;
   $("nTemp").textContent = d.temp.length;
   $("nPerma").textContent = d.perma.length;
-  $("nRules").textContent = d.rules.filter(r => r.active).length;
-  const lastHour = d.attempts.reduce((n, a) => n + a.lastHour, 0);
-  $("nAttempts").textContent = lastHour;
+  $("nRules").textContent = active;
+  $("nAttempts").textContent = d.attempts.reduce((n, a) => n + a.lastHour, 0);
+  $("tabBans").textContent = d.temp.length + d.perma.length;
+  $("tabWhite").textContent = d.whitelist.length;
+  $("tabRules").textContent = active;
   const watching = d.attempts.filter(a => a.state === "watching").length;
   $("tabAttempts").hidden = !watching;
   $("tabAttempts").textContent = watching;
@@ -298,20 +363,7 @@ function render(d) {
   banner.hidden = !d.configError;
   banner.textContent = d.configError ? "config.xml has a problem, the previous rules stay in use: " + d.configError : "";
 
-  fill($("temp"), ["Address", "Rule", "Time left", ">"], d.temp.map(b => [
-    el("td", { className: "ip", textContent: b.ip }),
-    el("td", { textContent: b.rule || "" }),
-    el("td", { textContent: left(b.until, now) }),
-    unbanCell(b.ip),
-  ]), "No temporary bans.");
-
-  fill($("perma"), ["Address", "Since", "Reason", ">"], d.perma.map(b => [
-    el("td", { className: "ip", textContent: b.ip }),
-    el("td", { textContent: new Date(b.since).toLocaleDateString() }),
-    el("td", { className: "wrap", textContent: b.reason || "" }),
-    unbanCell(b.ip),
-  ]), "No permanent bans.");
-
+  renderBans(d);
   renderAttempts(d);
 
   fill($("rules"), ["Rule", "Type", "State", "Ban after", "Ban lasts", "Permanent after", "Log"], d.rules.map(r => [
@@ -321,13 +373,13 @@ function render(d) {
     el("td", { textContent: r.trigger + " hits in " + seconds(r.age) + (r.slow ? ", or " + r.slow + " in " + seconds(r.slowAge) : "") }),
     el("td", { textContent: seconds(r.lockTime) }),
     el("td", { textContent: r.permaBanCount > 0 ? r.permaBanCount + " bans" : "never" }),
-    el("td", { className: "wrap small muted", textContent: (r.logs || []).join(", ") }),
+    el("td", { className: "wrap muted", textContent: (r.logs || []).join(", ") }),
   ]), "No rules in config.xml.");
 
   $("white").replaceChildren(...(d.whitelist.length ? d.whitelist.map(w => {
     const x = el("button", { type: "button", textContent: "×", title: "Remove from the whitelist" });
     x.setAttribute("aria-label", "Remove " + w + " from the whitelist");
-    x.onclick = () => changeWhitelist("remove", w, "whiteMsg");
+    x.onclick = () => changeWhitelist("remove", w);
     return el("span", null, w, x);
   }) : [el("span", { className: "muted", textContent: "The whitelist is empty." })]));
 
@@ -336,27 +388,36 @@ function render(d) {
   $("foot").textContent = "Data folder: " + d.dataDir;
 }
 
-$("typeFilter").onchange = $("stateFilter").onchange = () => { if (last) renderAttempts(last); };
+$("typeFilter").onchange = $("stateFilter").onchange = $("actFilter").oninput = () => { if (last) renderAttempts(last); };
+$("banFilter").oninput = () => { if (last) renderBans(last); };
 
-// ---- talking to the service
-async function refresh() {
-  try {
-    const r = await fetch("/api/status");
-    if (!r.ok) throw new Error("HTTP " + r.status);
-    render(await r.json());
-  } catch (e) {
-    $("state").className = "pill bad";
+// ---- live connection: the service sends the status when something changes
+let retry = 500;
+function connect() {
+  const ws = new WebSocket("ws://" + location.host + "/api/live");
+  ws.onopen = () => {
+    retry = 500;
+    $("state").className = "live ok";
+    $("stateText").textContent = "Live";
+  };
+  ws.onmessage = ev => render(JSON.parse(ev.data));
+  ws.onclose = () => {
+    $("state").className = "live bad";
     $("stateText").textContent = "Service not reachable";
-  }
+    setTimeout(connect, retry);
+    retry = Math.min(retry * 2, 5000);
+  };
 }
+connect();
 
-function say(text, kind, where) {
-  const m = $(where || "msg");
+function say(text, kind) {
+  const m = $("msg");
   m.textContent = text;
+  m.title = text;
   m.className = "msg " + (kind || "");
 }
 
-async function post(path, body, where, done) {
+async function post(path, body, done) {
   if (busy) return;
   busy = true;
   try {
@@ -366,28 +427,26 @@ async function post(path, body, where, done) {
       body: JSON.stringify(body),
     });
     const d = await r.json();
-    if (!r.ok) { say(d.error || "Request failed.", "err", where); return; }
+    if (!r.ok) { say(d.error || "Request failed.", "err"); return; }
     done();
-    setTimeout(refresh, 1500);
-    setTimeout(refresh, 5000);
   } catch (e) {
-    say("The service did not answer.", "err", where);
+    say("The service did not answer.", "err");
   } finally {
     busy = false;
   }
 }
 
-function send(action, ip, where) {
-  post("/api/" + action, { ip }, where, () => {
-    say((action === "ban" ? "Banned " : "Unbanned ") + ip + ". The firewall is updated within a few seconds.", "good", where);
+function send(action, ip) {
+  post("/api/" + action, { ip }, () => {
+    say((action === "ban" ? "Banned " : "Unbanned ") + ip + ". The firewall is updated within a few seconds.", "good");
     $("ip").value = "";
   });
 }
 
-function changeWhitelist(action, entry, where) {
-  post("/api/whitelist", { action, entry }, where, () => {
+function changeWhitelist(action, entry) {
+  post("/api/whitelist", { action, entry }, () => {
     say(action === "add" ? "Added " + entry + " to the whitelist. It is never banned, and an existing ban is lifted."
-                         : "Removed " + entry + " from the whitelist.", "good", where);
+                         : "Removed " + entry + " from the whitelist.", "good");
     if (action === "add") $("whiteEntry").value = "";
   });
 }
@@ -395,19 +454,16 @@ function changeWhitelist(action, entry, where) {
 $("form").addEventListener("submit", ev => {
   ev.preventDefault();
   const ip = $("ip").value.trim();
-  if (!ip) { say("Enter an IP address first.", "err", "msg"); $("ip").focus(); return; }
-  send(ev.submitter ? ev.submitter.dataset.action : "ban", ip, "msg");
+  if (!ip) { say("Enter an IP address first.", "err"); $("ip").focus(); return; }
+  send(ev.submitter ? ev.submitter.dataset.action : "ban", ip);
 });
 
 $("whiteForm").addEventListener("submit", ev => {
   ev.preventDefault();
   const entry = $("whiteEntry").value.trim();
-  if (!entry) { say("Enter an address, a range or a pattern first.", "err", "whiteMsg"); $("whiteEntry").focus(); return; }
-  changeWhitelist("add", entry, "whiteMsg");
+  if (!entry) { say("Enter an address, a range or a pattern first.", "err"); $("whiteEntry").focus(); return; }
+  changeWhitelist("add", entry);
 });
-
-refresh();
-setInterval(() => { if (!document.hidden) refresh(); }, 5000);
 </script>
 </body>
 </html>
