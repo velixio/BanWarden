@@ -318,7 +318,7 @@ function render(d) {
     el("td", { textContent: r.name }),
     el("td", { textContent: r.type }),
     el("td", null, el("span", { className: "tag " + (r.active ? "on" : "off"), textContent: r.active ? "Active" : "Off" })),
-    el("td", { textContent: r.trigger + " hits in " + seconds(r.age) }),
+    el("td", { textContent: r.trigger + " hits in " + seconds(r.age) + (r.slow ? ", or " + r.slow + " in " + seconds(r.slowAge) : "") }),
     el("td", { textContent: seconds(r.lockTime) }),
     el("td", { textContent: r.permaBanCount > 0 ? r.permaBanCount + " bans" : "never" }),
     el("td", { className: "wrap small muted", textContent: (r.logs || []).join(", ") }),

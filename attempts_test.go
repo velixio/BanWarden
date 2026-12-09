@@ -37,7 +37,20 @@ func TestAttemptLog(t *testing.T) {
 			t.Errorf("attemptType(%s) = %s, want %s", rule, got, want)
 		}
 	}
+	// Remote Desktop writes one attempt to several logs: one line, not three
+	l.add("BlockRDPBrutersByRdpCore140", a, now.Add(-5*time.Second))
+	l.add("BlockRDPBrutersByRdpCore131", a, now.Add(-5*time.Second))
+	g = l.groups(now, 10)
+	if len(g) != 3 || g[0].Type != "Remote Desktop" || g[0].Count != 3 || !g[0].Last.Equal(now.Add(-5*time.Second)) {
+		t.Fatalf("rules of the same type must be one line: %+v", g)
+	}
+	if s := l.since("BlockRDPBrutersBySecurity4625", now.Add(-time.Hour)); len(s) != 1 || len(s[a]) != 2 {
+		t.Fatalf("since: %v", s)
+	}
 	var none *attemptLog
+	if len(none.since("x", now)) != 0 {
+		t.Fatal("nil log")
+	}
 	none.add("x", a, now)
 	none.prune(now)
 	if len(none.groups(now, 5)) != 0 {

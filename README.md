@@ -150,6 +150,14 @@ Each rule counts matching events per IP address. The default is 5 failed attempt
 within 120 seconds, which gives a 1 hour ban. The third ban of the same address
 is permanent.
 
+Many attacks stay below that on purpose: hundreds of addresses take turns
+and each one tries only once every minute or two. For these there is a
+second, slow limit: 10 failed attempts within one hour also give a ban.
+Change it with `<SlowTriggerCount>` and `<SlowEventAge>` in the `Global`
+part of `config.xml` (0 turns it off); a rule can have its own
+`<SlowTriggerCount>`. The two `RdpCore131` rules have no slow limit, because
+they also count successful Remote Desktop connections.
+
 - Windows: the bans are written to firewall rules named `BanWarden-001`,
   `BanWarden-002`, ... with up to 400 addresses each.
 - Linux: the nftables table `inet banwarden` (`sudo nft list table inet banwarden`).

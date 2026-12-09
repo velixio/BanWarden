@@ -11,6 +11,12 @@
 		<CheckInterval>30</CheckInterval>
 		<!-- port of the web UI, reachable from this computer only (127.0.0.1) and without a login. 0 turns it off. Open it with: banwarden ui -->
 		<WebPort>7878</WebPort>
+		<!-- the slow limit: an address with this many failed attempts within SlowEventAge seconds is banned too,
+		     also when it never reaches the TriggerCount of a rule (attacks that try only once every minute or two).
+		     0 turns it off. A rule can have its own <SlowTriggerCount>. The two RdpCore131 rules are left out unless they
+		     have their own, because they also count successful connections. -->
+		<SlowTriggerCount>10</SlowTriggerCount>
+		<SlowEventAge>3600</SlowEventAge>
 
 		<!-- this is the whitelist. ips matching this pattern will never get banned, not temporarily and not permanently-->
 		<WhiteList>192.168.*;10.0.0.*;127.0.0.1;</WhiteList>

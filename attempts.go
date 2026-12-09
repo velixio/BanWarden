@@ -78,7 +78,28 @@ type attemptGroup struct {
 	State    string    `json:"state"` // "banned", "whitelisted" or "watching", set by the caller
 }
 
-// groups returns the attempts per address and rule, newest first, at most max.
+// since returns the times of the attempts of one rule per address, from
+// the given time on.
+func (l *attemptLog) since(rule string, from time.Time) map[netip.Addr][]time.Time {
+	out := map[netip.Addr][]time.Time{}
+	if l == nil {
+		return out
+	}
+	limit := from.UnixNano()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, h := range l.hits {
+		if h.Rule == rule && h.At >= limit {
+			out[h.IP] = append(out[h.IP], time.Unix(0, h.At))
+		}
+	}
+	return out
+}
+
+// groups returns the attempts per address and type, newest first, at most
+// max. Several rules can see the same login attempt (Remote Desktop writes
+// it to more than one log), so an address has one line per type, with the
+// numbers of the rule that counted the most.
 func (l *attemptLog) groups(now time.Time, max int) []attemptGroup {
 	out := []attemptGroup{}
 	if l == nil {
@@ -111,14 +132,36 @@ func (l *attemptLog) groups(now time.Time, max int) []attemptGroup {
 		}
 	}
 	l.mu.Unlock()
+
+	byType := map[key]*attemptGroup{} // key.rule holds the type here
 	for _, g := range byKey {
+		k := key{g.Type, netip.MustParseAddr(g.IP)}
+		m := byType[k]
+		if m == nil {
+			byType[k] = g
+			continue
+		}
+		if g.Count > m.Count || (g.Count == m.Count && g.Rule < m.Rule) {
+			m.Rule, m.Count = g.Rule, g.Count
+		}
+		if g.LastHour > m.LastHour {
+			m.LastHour = g.LastHour
+		}
+		if g.First.Before(m.First) {
+			m.First = g.First
+		}
+		if g.Last.After(m.Last) {
+			m.Last = g.Last
+		}
+	}
+	for _, g := range byType {
 		out = append(out, *g)
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if !out[i].Last.Equal(out[j].Last) {
 			return out[i].Last.After(out[j].Last)
 		}
-		return out[i].IP+out[i].Rule < out[j].IP+out[j].Rule
+		return out[i].IP+out[i].Type < out[j].IP+out[j].Type
 	})
 	if len(out) > max {
 		out = out[:max]

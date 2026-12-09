@@ -109,6 +109,8 @@ type webRule struct {
 	Type     string   `json:"type"`
 	Active   bool     `json:"active"`
 	Trigger  int      `json:"trigger"`
+	Slow     int      `json:"slow"`    // slow limit, 0 = off
+	SlowAge  int      `json:"slowAge"` // seconds
 	Age      int      `json:"age"`
 	LockTime int      `json:"lockTime"`
 	Perma    int      `json:"permaBanCount"`
@@ -145,7 +147,7 @@ func (ui *webUI) status(w http.ResponseWriter, _ *http.Request) {
 		st.CheckInterval = cfg.CheckInterval
 		st.Whitelist = cfg.WhitelistEntries
 		for _, t := range cfg.Tasks {
-			st.Rules = append(st.Rules, webRule{t.Name, attemptType(t.Name), t.Active, t.TriggerCount, t.EventAge, t.LockTime, t.PermaBanCount, t.EventPaths})
+			st.Rules = append(st.Rules, webRule{t.Name, attemptType(t.Name), t.Active, t.TriggerCount, t.SlowTriggerCount, t.SlowEventAge, t.EventAge, t.LockTime, t.PermaBanCount, t.EventPaths})
 		}
 	}
 

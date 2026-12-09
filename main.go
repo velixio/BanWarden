@@ -287,6 +287,21 @@ func (a *app) runCycle(now time.Time) {
 
 	// how far back each log has to be read
 	spans := core.LogSpans(a.cfg.Tasks, a.cfg.CheckInterval, a.lastSeen, a.started, now)
+	if first {
+		// The slow limit counts over a longer time than one check reads.
+		// Later checks add to the attempt list; the first one reads the
+		// whole time, so that a restart does not let a slow attack start over.
+		for _, t := range a.cfg.Tasks {
+			if !t.Active || t.SlowTriggerCount <= 0 {
+				continue
+			}
+			for _, p := range t.EventPaths {
+				if w := time.Duration(t.SlowEventAge) * time.Second; w > spans[p] {
+					spans[p] = w
+				}
+			}
+		}
+	}
 
 	// a failing log must never stop the other logs from being read
 	events := map[string][]core.Event{}
@@ -314,13 +329,21 @@ func (a *app) runCycle(now time.Time) {
 		if !t.Active {
 			continue
 		}
-		if mine := core.SelectEvents(t, events, a.lastSeen, a.started, now); len(mine) > 0 {
-			for _, ev := range mine {
+		// every event that was read goes to the attempt list (it counts
+		// each event once), the rule itself gets the events of its window
+		for _, p := range t.EventPaths {
+			for _, ev := range events[p] {
 				if ip, ok := t.ExtractIP(ev.XML); ok {
 					a.attempts.add(t.Name, ip, ev.Time)
 				}
 			}
+		}
+		if mine := core.SelectEvents(t, events, a.lastSeen, a.started, now); len(mine) > 0 {
 			a.eng.Process(t, mine, now)
+		}
+		if t.SlowTriggerCount > 0 {
+			since := now.Add(-time.Duration(t.SlowEventAge) * time.Second)
+			a.eng.ProcessSlow(t, a.attempts.since(t.Name, since), now)
 		}
 	}
 	core.UpdateLastSeen(a.lastSeen, events)
@@ -486,7 +509,11 @@ func scan(minutes int) error {
 			fmt.Fprintln(out, "  (inactive, skipped)")
 			continue
 		}
-		fmt.Fprintf(out, "  (ban at %d hits within %d s)\n", t.TriggerCount, t.EventAge)
+		fmt.Fprintf(out, "  (ban at %d hits within %d s", t.TriggerCount, t.EventAge)
+		if t.SlowTriggerCount > 0 {
+			fmt.Fprintf(out, ", or %d hits within %d s", t.SlowTriggerCount, t.SlowEventAge)
+		}
+		fmt.Fprintln(out, ")")
 
 		hits := map[netip.Addr][]time.Time{}
 		for _, p := range t.EventPaths {
@@ -521,6 +548,9 @@ func scan(minutes int) error {
 				verdict = "whitelisted, never banned"
 			case peak >= t.TriggerCount:
 				verdict = "WOULD BE BANNED"
+				totalWouldBan++
+			case t.SlowTriggerCount > 0 && core.MaxInWindow(hits[ip], time.Duration(t.SlowEventAge)*time.Second) >= t.SlowTriggerCount:
+				verdict = "WOULD BE BANNED (slow attack)"
 				totalWouldBan++
 			}
 			fmt.Fprintf(out, "    %-40s %5d hits, peak %d in %d s -> %s\n", ip, len(hits[ip]), peak, t.EventAge, verdict)

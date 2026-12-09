@@ -27,6 +27,13 @@ var UnixConfigXML []byte
 // files therefore get the web UI too; <WebPort>0</WebPort> turns it off.
 const DefaultWebPort = 7878
 
+// Defaults of the slow limit, used when config.xml does not set them, so
+// that config files written by older versions get the slow limit too.
+const (
+	DefaultSlowTriggerCount = 10
+	DefaultSlowEventAge     = 3600
+)
+
 // Task is one detection rule: which logs to read and how to find an attacker IP.
 type Task struct {
 	Name          string
@@ -36,9 +43,14 @@ type Task struct {
 	EventAge      int // seconds of history that are inspected
 	TriggerCount  int // matches inside EventAge that cause a ban
 	PermaBanCount int // temporary bans until the ban is permanent, negative = never
-	EventPaths    []string
-	Boosters      []string
-	Regex         *regexp.Regexp
+	// The slow limit catches attacks that stay below TriggerCount on
+	// purpose: SlowTriggerCount matches inside SlowEventAge seconds also
+	// cause a ban. 0 = off.
+	SlowTriggerCount int
+	SlowEventAge     int
+	EventPaths       []string
+	Boosters         []string
+	Regex            *regexp.Regexp
 }
 
 // Config is the parsed config.xml.
@@ -58,6 +70,8 @@ type xmlConfig struct {
 		LogLevel      string `xml:"LogLevel"`
 		CheckInterval string `xml:"CheckInterval"`
 		WebPort       string `xml:"WebPort"`
+		SlowTrigger   string `xml:"SlowTriggerCount"`
+		SlowEventAge  string `xml:"SlowEventAge"`
 		WhiteList     string `xml:"WhiteList"`
 		Banlist       string `xml:"Banlist"`
 	} `xml:"Global"`
@@ -72,6 +86,7 @@ type xmlTask struct {
 	EventAge      string   `xml:"EventAge"`
 	TriggerCount  string   `xml:"TriggerCount"`
 	PermaBanCount string   `xml:"PermaBanCount"`
+	SlowTrigger   string   `xml:"SlowTriggerCount"`
 	EventPath     string   `xml:"EventPath"`
 	Boosters      []string `xml:"RegexBoosters>Booster"`
 	Regex         string   `xml:"Regex"`
@@ -133,11 +148,33 @@ func ParseConfig(data []byte) (*Config, error) {
 		c.Banlist = append(c.Banlist, ip.Unmap())
 	}
 
+	slowCount := atoiDefault(x.Global.SlowTrigger, DefaultSlowTriggerCount)
+	slowAge := atoiDefault(x.Global.SlowEventAge, DefaultSlowEventAge)
+	if slowAge < 1 || slowAge > 86400 {
+		c.Warnings = append(c.Warnings, "SlowEventAge must be between 1 and 86400 seconds, the default is used")
+		slowAge = DefaultSlowEventAge
+	}
+
 	for _, xt := range x.Tasks {
 		t, err := xt.toTask()
 		if err != nil {
 			c.Warnings = append(c.Warnings, fmt.Sprintf("rule %q skipped: %v", xt.Name, err))
 			continue
+		}
+		t.SlowEventAge = slowAge
+		switch {
+		case strings.TrimSpace(xt.SlowTrigger) != "":
+			t.SlowTriggerCount = atoiDefault(xt.SlowTrigger, slowCount)
+		case strings.Contains(t.Name, "RdpCore131"):
+			// These default rules count every Remote Desktop connection,
+			// also the successful ones. Over a whole hour that would ban
+			// people who simply work on the server.
+			t.SlowTriggerCount = 0
+		default:
+			t.SlowTriggerCount = slowCount
+		}
+		if t.SlowTriggerCount < 0 {
+			t.SlowTriggerCount = 0
 		}
 		c.Tasks = append(c.Tasks, t)
 	}

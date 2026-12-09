@@ -2,6 +2,7 @@ package core
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/netip"
 	"os"
 	"regexp"
@@ -136,21 +137,41 @@ func (e *Engine) ImportConfigBans(ips []netip.Addr, now time.Time) {
 // Process feeds the events of one rule into the engine. The events must
 // already be limited to the time window of the rule.
 func (e *Engine) Process(t *Task, events []Event, now time.Time) {
-	counts := map[netip.Addr]int{}
+	hits := map[netip.Addr][]time.Time{}
 	for _, ev := range events {
-		ip, ok := t.ExtractIP(ev.XML)
-		if !ok {
-			continue
+		if ip, ok := t.ExtractIP(ev.XML); ok {
+			hits[ip] = append(hits[ip], ev.Time)
 		}
-		if forgotAt, ok := e.State.Forgotten[ip]; ok && !ev.Time.After(forgotAt) {
-			continue // manually unbanned after this event happened
-		}
-		counts[ip]++
 	}
+	e.decide(t, hits, t.TriggerCount, "", now)
+}
 
-	for ip, n := range counts {
-		if n < t.TriggerCount {
+// ProcessSlow applies the slow limit of a rule. hits holds the times of the
+// matches per address inside the last SlowEventAge seconds.
+func (e *Engine) ProcessSlow(t *Task, hits map[netip.Addr][]time.Time, now time.Time) {
+	if t.SlowTriggerCount <= 0 {
+		return
+	}
+	e.decide(t, hits, t.SlowTriggerCount, fmt.Sprintf(" in %d min, slow attack", (t.SlowEventAge+59)/60), now)
+}
+
+// decide bans every address that has at least trigger hits.
+func (e *Engine) decide(t *Task, hits map[netip.Addr][]time.Time, trigger int, note string, now time.Time) {
+	for ip, times := range hits {
+		if len(times) < trigger {
 			continue
+		}
+		n := len(times)
+		if forgotAt, ok := e.State.Forgotten[ip]; ok {
+			n = 0 // manually unbanned: only later events count
+			for _, at := range times {
+				if at.After(forgotAt) {
+					n++
+				}
+			}
+			if n < trigger {
+				continue
+			}
 		}
 		if e.Whitelist.Contains(ip) {
 			continue
@@ -167,13 +188,13 @@ func (e *Engine) Process(t *Task, events []Event, now time.Time) {
 		if t.PermaBanCount >= 0 && strikes >= t.PermaBanCount {
 			e.State.Perma[ip] = PermaBan{Since: now, Reason: t.Name}
 			delete(e.State.Strikes, ip)
-			e.Logf("BAN permanent %s (rule %s, %d hits, strike %d)", ip, t.Name, n, strikes)
+			e.Logf("BAN permanent %s (rule %s, %d hits%s, strike %d)", ip, t.Name, n, note, strikes)
 			continue
 		}
 		until := now.Add(time.Duration(t.LockTime) * time.Second)
 		e.State.Temp[ip] = TempBan{Until: until, Rule: t.Name}
-		e.Logf("BAN temporary %s until %s (rule %s, %d hits, strike %d)",
-			ip, until.Format("15:04:05"), t.Name, n, strikes)
+		e.Logf("BAN temporary %s until %s (rule %s, %d hits%s, strike %d)",
+			ip, until.Format("15:04:05"), t.Name, n, note, strikes)
 	}
 }
 

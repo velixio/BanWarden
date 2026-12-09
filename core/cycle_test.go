@@ -3,6 +3,7 @@ package core
 import (
 	"fmt"
 	"net/netip"
+	"strings"
 	"testing"
 	"time"
 )
@@ -136,5 +137,70 @@ func TestEventTimeFormats(t *testing.T) {
 		if !ok || ts.Unix() != time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC).Unix() {
 			t.Errorf("%s: %v %v", s, ts, ok)
 		}
+	}
+}
+
+func TestSlowLimit(t *testing.T) {
+	cfg, err := ParseConfig(DefaultConfigXML)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rdp, all131 *Task
+	for _, task := range cfg.Tasks {
+		switch task.Name {
+		case "BlockRDPBrutersBySecurity4625":
+			rdp = task
+		case "BlockRDPBrutersByRdpCore131":
+			all131 = task
+		}
+	}
+	if rdp == nil || rdp.SlowTriggerCount != 10 || rdp.SlowEventAge != 3600 {
+		t.Fatalf("slow limit of the 4625 rule: %+v", rdp)
+	}
+	if all131 == nil || all131.SlowTriggerCount != 0 {
+		t.Fatalf("the 131 rule counts successful connections and must have no slow limit: %+v", all131)
+	}
+
+	// a config file of an older version has no slow limit elements
+	old := strings.Replace(string(DefaultConfigXML), "<SlowTriggerCount>10</SlowTriggerCount>", "", 1)
+	if c, err := ParseConfig([]byte(old)); err != nil || c.Tasks[0].SlowTriggerCount != DefaultSlowTriggerCount {
+		t.Fatalf("old config must get the default slow limit: %v", err)
+	}
+	off := strings.Replace(string(DefaultConfigXML), "<SlowTriggerCount>10<", "<SlowTriggerCount>0<", 1)
+	if c, _ := ParseConfig([]byte(off)); c.Tasks[0].SlowTriggerCount != 0 {
+		t.Fatal("SlowTriggerCount 0 must turn the slow limit off")
+	}
+
+	now := time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC)
+	slow := netip.MustParseAddr("203.0.113.7")
+	few := netip.MustParseAddr("203.0.113.8")
+	local := netip.MustParseAddr("192.168.1.5")
+	hits := map[netip.Addr][]time.Time{}
+	for i := 0; i < 10; i++ { // one attempt every 5 minutes: never 5 in 120 seconds
+		at := now.Add(-time.Duration(i) * 5 * time.Minute)
+		hits[slow] = append(hits[slow], at)
+		hits[local] = append(hits[local], at)
+		if i < 9 {
+			hits[few] = append(hits[few], at)
+		}
+	}
+	e := NewEngine(cfg.Whitelist, nil)
+	e.ProcessSlow(rdp, hits, now)
+	if _, ok := e.State.Temp[slow]; !ok {
+		t.Fatal("10 attempts in an hour must be banned")
+	}
+	if len(e.State.Temp) != 1 {
+		t.Fatalf("only the slow attacker may be banned: %v", e.State.Temp)
+	}
+	e.ProcessSlow(all131, hits, now.Add(time.Second))
+	if len(e.State.Temp) != 1 || e.State.Strikes[slow] != 1 {
+		t.Fatal("a rule without slow limit must not ban, and a banned address gets no second strike")
+	}
+
+	// after a manual unban the old attempts do not count again
+	e.Unban(slow, now.Add(time.Minute))
+	e.ProcessSlow(rdp, hits, now.Add(2*time.Minute))
+	if _, ok := e.State.Temp[slow]; ok {
+		t.Fatal("banned again from attempts made before the manual unban")
 	}
 }

@@ -6,6 +6,11 @@
 		<CheckInterval>30</CheckInterval>
 		<!-- port of the web UI, reachable from this computer only (127.0.0.1) and without a login. 0 turns it off. Open it with: banwarden ui -->
 		<WebPort>7878</WebPort>
+		<!-- the slow limit: an address with this many failed attempts within SlowEventAge seconds is banned too,
+		     also when it never reaches the TriggerCount of a rule (attacks that try only once every minute or two).
+		     0 turns it off. A rule can have its own <SlowTriggerCount>. -->
+		<SlowTriggerCount>10</SlowTriggerCount>
+		<SlowEventAge>3600</SlowEventAge>
 		<!-- never banned: single addresses, wildcards (192.168.*) or ranges (10.0.0.0/8), separated by ; -->
 		<WhiteList>10.0.0.0/8;172.16.0.0/12;192.168.0.0/16;</WhiteList>
 		<!-- always banned, separated by ; -->
