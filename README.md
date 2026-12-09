@@ -98,7 +98,7 @@ starts again on its own once the file is fixed.
 
 ```
 make build       # exes for x64 and arm64 into dist/
-make installers  # EXE installer and MSI into dist/ (needs nsis and wixl)
+make installers  # EXE installer and MSI into dist/ (Linux only; needs nsis and wixl)
 make test        # gofmt check, vet and unit tests
 make kill        # stop BanWarden processes and builds started from this folder
 make clean       # kill, then remove dist/
