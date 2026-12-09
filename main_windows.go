@@ -26,8 +26,8 @@ const (
 	displayName = "BanWarden brute force protection"
 	description = "Reads the Windows event log for failed logins and blocks the attacking IP addresses in Windows Firewall."
 
-	adminHint  = `Run these in a terminal started "as Administrator":`
-	accessHint = `Open the terminal with "Run as administrator" and try again.`
+	adminHint  = `Commands that change something ask for Administrator permission themselves:`
+	accessHint = `This needs Administrator rights. Open the terminal with "Run as administrator" and try again.`
 
 	platformUsage = `Double-clicking banwarden.exe installs the service (Windows asks for
 permission first).
@@ -57,6 +57,13 @@ func platformMain() bool {
 			os.Exit(1)
 		}
 		return true
+	}
+	if len(os.Args) >= 3 && os.Args[1] == elevatedArg {
+		// started by elevate(): write the output where the first process reads it
+		if err := redirectOutput(os.Args[2]); err != nil {
+			os.Exit(exitNoOutputFile)
+		}
+		os.Args = append(os.Args[:1], os.Args[3:]...)
 	}
 	if len(os.Args) == 2 && os.Args[1] == setupArg {
 		setup()
@@ -93,18 +100,164 @@ func pause() {
 	fmt.Scanln()
 }
 
-// relaunchElevated starts this exe again with Administrator rights, which
-// shows the Windows permission prompt.
-func relaunchElevated(arg string) error {
+// ---------------------------------------------------------------- elevation
+//
+// A command that needs Administrator rights starts the exe a second time
+// with the "runas" verb, which shows the Windows permission prompt. The
+// elevated copy runs hidden and writes its output to a temporary file; the
+// first process waits, prints that file and exits with the same code. For
+// the person at the terminal this behaves like sudo.
+
+const (
+	elevatedArg      = "--elevated-output"
+	exitNoOutputFile = 90
+
+	seeMaskNoCloseProcess = 0x00000040
+	errorCancelled        = syscall.Errno(1223) // the permission prompt was declined
+)
+
+// adminCommands always need Administrator rights. Other commands are run
+// first and repeated elevated only if Windows denies access.
+var adminCommands = map[string]bool{
+	"install": true, "uninstall": true, "remove": true, "remove-rules": true,
+	"start": true, "stop": true, "scan": true, "run": true,
+}
+
+// shellExecuteInfo is SHELLEXECUTEINFOW.
+type shellExecuteInfo struct {
+	size       uint32
+	mask       uint32
+	hwnd       uintptr
+	verb       *uint16
+	file       *uint16
+	parameters *uint16
+	directory  *uint16
+	show       int32
+	instApp    uintptr
+	idList     uintptr
+	class      *uint16
+	keyClass   uintptr
+	hotKey     uint32
+	icon       uintptr
+	process    windows.Handle
+}
+
+var procShellExecuteEx = windows.NewLazySystemDLL("shell32.dll").NewProc("ShellExecuteExW")
+
+// runElevated starts this exe with Administrator rights. With wait it
+// returns the exit code of that process.
+func runElevated(args []string, show int32, wait bool) (int, error) {
 	exe, err := os.Executable()
 	if err != nil {
-		return err
+		return 1, err
+	}
+	quoted := make([]string, len(args))
+	for i, a := range args {
+		quoted[i] = syscall.EscapeArg(a)
 	}
 	verb, _ := windows.UTF16PtrFromString("runas")
 	file, _ := windows.UTF16PtrFromString(exe)
-	args, _ := windows.UTF16PtrFromString(arg)
+	params, _ := windows.UTF16PtrFromString(strings.Join(quoted, " "))
 	dir, _ := windows.UTF16PtrFromString(filepath.Dir(exe))
-	return windows.ShellExecute(0, verb, file, args, dir, windows.SW_SHOWNORMAL)
+	info := shellExecuteInfo{mask: seeMaskNoCloseProcess, verb: verb, file: file, parameters: params, directory: dir, show: show}
+	info.size = uint32(unsafe.Sizeof(info))
+	if r, _, callErr := procShellExecuteEx.Call(uintptr(unsafe.Pointer(&info))); r == 0 {
+		return 1, callErr
+	}
+	if info.process == 0 {
+		return 0, nil
+	}
+	defer windows.CloseHandle(info.process)
+	if !wait {
+		return 0, nil
+	}
+	if _, err := windows.WaitForSingleObject(info.process, windows.INFINITE); err != nil {
+		return 1, err
+	}
+	var code uint32
+	if err := windows.GetExitCodeProcess(info.process, &code); err != nil {
+		return 1, err
+	}
+	return int(code), nil
+}
+
+func relaunchElevated(arg string) error {
+	_, err := runElevated([]string{arg}, windows.SW_SHOWNORMAL, false)
+	return err
+}
+
+// elevate runs the current command again with Administrator rights if that
+// is needed. retry is set when the command was already tried and Windows
+// denied access. handled reports that the command ran elevated (or the
+// permission was refused) and the process should exit with code.
+func elevate(retry bool) (code int, handled bool) {
+	if isAdmin() || len(os.Args) < 2 || os.Args[1] == elevatedArg {
+		return 0, false
+	}
+	cmd := strings.ToLower(os.Args[1])
+	if !retry && !adminCommands[cmd] {
+		return 0, false
+	}
+	fail := func(err error) (int, bool) {
+		if errors.Is(err, errorCancelled) {
+			fmt.Fprintln(os.Stderr, "Cancelled: the Administrator permission was not given.")
+			return 1, true
+		}
+		// no way to ask (for example over SSH): let the command run or fail as it is
+		if retry {
+			return 0, false
+		}
+		fmt.Fprintln(os.Stderr, "Could not ask for Administrator rights:", err)
+		fmt.Fprintln(os.Stderr, accessHint)
+		return 1, true
+	}
+
+	if cmd == "run" {
+		// runs until it is closed, so it gets its own visible window
+		if _, err := runElevated(os.Args[1:], windows.SW_SHOWNORMAL, false); err != nil {
+			return fail(err)
+		}
+		fmt.Println("BanWarden runs in the new Administrator window. Close that window to stop it.")
+		return 0, true
+	}
+
+	out, err := os.CreateTemp("", "banwarden-output-*.txt")
+	if err != nil {
+		return fail(err)
+	}
+	out.Close()
+	defer os.Remove(out.Name())
+	fmt.Println("Asking for Administrator permission...")
+	code, err = runElevated(append([]string{elevatedArg, out.Name()}, os.Args[1:]...), windows.SW_HIDE, true)
+	if err != nil {
+		return fail(err)
+	}
+	if data, readErr := os.ReadFile(out.Name()); readErr == nil {
+		os.Stdout.Write(data)
+	}
+	if code == exitNoOutputFile {
+		fmt.Fprintln(os.Stderr, "The Administrator copy could not report back.", accessHint)
+	}
+	return code, true
+}
+
+// redirectOutput sends everything this process prints to the file that
+// elevate() created. Only an existing, empty, regular file is accepted, so
+// that the path on the command line cannot be used to damage another file.
+func redirectOutput(path string) error {
+	st, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if !st.Mode().IsRegular() || st.Size() != 0 {
+		return errors.New("not an empty regular file")
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		return err
+	}
+	os.Stdout, os.Stderr = f, f
+	return nil
 }
 
 // doubleClicked installs the service and opens the web UI. Without

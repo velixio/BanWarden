@@ -23,6 +23,7 @@ import (
 //
 //	exeName, platformUsage, adminHint, accessHint   texts
 //	platformMain()                         start-up special cases (Windows service, double click)
+//	elevate                                get Administrator rights when needed (Windows)
 //	installService, uninstallService, startService, stopService, serviceState
 //	dataDir, ensureDataDir                 where config.xml and state.json live
 //	defaultConfig                          the rules written to a new config.xml
@@ -68,6 +69,11 @@ func main() {
 		fmt.Print(usage())
 		return
 	}
+	// Windows: commands that need Administrator rights ask for them
+	// themselves (the permission prompt), no special terminal is needed.
+	if code, handled := elevate(false); handled {
+		os.Exit(code)
+	}
 	var err error
 	switch strings.ToLower(os.Args[1]) {
 	case "install":
@@ -103,6 +109,11 @@ func main() {
 		fmt.Print(usage())
 	}
 	if err != nil {
+		if isAccessDenied(err) {
+			if code, handled := elevate(true); handled {
+				os.Exit(code)
+			}
+		}
 		fmt.Fprintln(os.Stderr, "Error:", err)
 		if isAccessDenied(err) {
 			fmt.Fprintln(os.Stderr, accessHint)

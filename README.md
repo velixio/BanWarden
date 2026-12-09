@@ -26,7 +26,9 @@ and starts the service. See `packaging/installer` for silent installation.
 **Without an installer:**
 
 1. Copy `banwarden.exe` into a folder that stays, for example `C:\Program Files\BanWarden\`.
-2. Open a terminal with **Run as administrator** in that folder.
+2. Open a terminal in that folder. It does not have to be an Administrator
+   terminal: commands that need the rights show the Windows permission
+   prompt themselves and print their result in the same terminal.
 3. Check first what it would do (this bans nothing):
 
    ```
@@ -109,6 +111,8 @@ change something need `sudo`.
 | `banwarden.exe run` | Runs in the terminal window instead of as a service |
 
 `ban` and `unban` are applied by the running service at its next check.
+`install` on a computer where BanWarden is already installed updates it: the
+service is restarted with the exe you ran, bans and settings are kept.
 
 ## Files
 
@@ -167,6 +171,7 @@ starts again on its own once the file is fixed.
 
 ```
 make build       # programs for Windows, Linux and macOS (x64 and arm64) into bin/
+make install     # install or update BanWarden on this computer and restart its service
 make installers  # Windows setup exe and MSI, .deb packages and the macOS zip into dist/
                  # (Linux only; needs nsis, wixl, dpkg-deb and zip)
 make test        # gofmt check, vet and unit tests

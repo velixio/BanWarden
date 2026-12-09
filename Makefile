@@ -5,6 +5,8 @@
 #   make build       programs for Windows, Linux and macOS (x64 and arm64) into bin/
 #   make installers  Windows setup exe and MSI, .deb packages and the macOS zip into
 #                    dist/ (Linux only; needs nsis, wixl, dpkg-deb and zip)
+#   make install     install or update BanWarden on this computer and restart its
+#                    service (Windows asks for permission, Linux and macOS use sudo)
 #   make test        gofmt check, vet and unit tests
 #   make kill        stop BanWarden processes started from this folder
 #   make clean       kill, then remove bin/, dist/ and test binaries
@@ -17,7 +19,7 @@ GOBUILD := go build -trimpath -ldflags "$(LDFLAGS)"
 TARGETS := windows-amd64 windows-arm64 linux-amd64 linux-arm64 darwin-amd64 darwin-arm64
 BUILDS  := $(addprefix build-,$(TARGETS))
 
-.PHONY: build $(BUILDS) installers test fmt-check kill clean
+.PHONY: build $(BUILDS) installers install unlock test fmt-check kill clean
 
 build: $(BUILDS)
 
@@ -27,7 +29,7 @@ $(BUILDS): export CGO_ENABLED := 0
 $(BUILDS): export GOOS = $(word 2,$(subst -, ,$@))
 $(BUILDS): export GOARCH = $(word 3,$(subst -, ,$@))
 
-build-windows-amd64:
+build-windows-amd64: unlock
 	$(GOBUILD) -o $(BIN)/banwarden.exe .
 
 build-windows-arm64:
@@ -43,6 +45,16 @@ test: fmt-check
 ifeq ($(OS),Windows_NT)
 # ---- Windows -------------------------------------------------------------
 PS := powershell -NoProfile -ExecutionPolicy Bypass -Command
+
+# Windows cannot overwrite the exe of a running service, but it can rename
+# it. The old exe is moved aside, so a build never needs the service to be
+# stopped; "make install" (or a double click on the new exe) then restarts
+# the service with the new one.
+unlock:
+	@$(PS) "if (Test-Path $(BIN)/banwarden.exe) { Remove-Item $(BIN)/*.old-* -Force -ErrorAction SilentlyContinue; try { Remove-Item $(BIN)/banwarden.exe -Force -ErrorAction Stop } catch { Move-Item $(BIN)/banwarden.exe ('$(BIN)/banwarden.exe.old-' + (Get-Date).Ticks) -Force } }"
+
+install: build-windows-amd64
+	@$(PS) "& $(BIN)/banwarden.exe install; exit $$LASTEXITCODE"
 
 installers:
 	@echo The installers are built on Linux: run "make installers" there, or use the CI artifact.
@@ -61,6 +73,15 @@ clean: kill
 
 else
 # ---- Linux / macOS -------------------------------------------------------
+HOST_OS   := $(shell go env GOOS)
+HOST_ARCH := $(shell go env GOARCH)
+
+unlock:
+
+install: build-$(HOST_OS)-$(HOST_ARCH)
+	sudo install -m 755 $(BIN)/banwarden-$(HOST_OS)-$(HOST_ARCH) /usr/local/bin/banwarden
+	sudo /usr/local/bin/banwarden install
+
 installers:
 	packaging/installer/build.sh
 	packaging/linux/build-deb.sh
