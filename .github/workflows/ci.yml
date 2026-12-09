@@ -37,7 +37,7 @@ jobs:
     name: Tests and build (Linux)
     # Never run fork code on the owner's machine: same-repo branches only.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: zoomies-velixio
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -79,7 +79,7 @@ jobs:
     name: Real firewall, event log and service (Windows)
     if: github.event_name == 'workflow_dispatch'
     needs: build
-    runs-on: [self-hosted, Windows, X64]
+    runs-on: zoomies-velixio-windows
     timeout-minutes: 20
     defaults:
       run:
@@ -166,7 +166,7 @@ jobs:
     name: MSIX packages (Windows)
     if: github.event_name == 'workflow_dispatch' && inputs.msix
     needs: build
-    runs-on: [self-hosted, Windows, X64]
+    runs-on: zoomies-velixio-windows
     timeout-minutes: 20
     defaults:
       run:
