@@ -54,6 +54,8 @@ func usage() string {
                     [min] minutes (default 60). Changes nothing.
   NAME ban <ip>     ban an address permanently
   NAME unban <ip>   remove an address from all ban lists
+  NAME whitelist    show the addresses that are never banned; change them
+                    with: whitelist add <entry>, whitelist remove <entry>
   NAME run          run in this window instead of as a service
   NAME ui           open the web UI in the browser
 
@@ -101,6 +103,8 @@ func main() {
 		err = queueRequest(os.Args[1:])
 	case "run":
 		err = runForeground()
+	case "whitelist":
+		err = whitelistCommand(os.Args[2:])
 	case "ui", "web":
 		err = openUI()
 	case "version", "-v", "--version":

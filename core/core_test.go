@@ -1,9 +1,11 @@
 package core
 
 import (
+	"bytes"
 	"fmt"
 	"net/netip"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -240,6 +242,62 @@ func TestUnixConfig(t *testing.T) {
 	for _, s := range []string{"10.1.2.3", "172.20.0.1", "192.168.1.1"} {
 		if !c.Whitelist.Contains(netip.MustParseAddr(s)) {
 			t.Errorf("%s should be whitelisted", s)
+		}
+	}
+}
+
+func TestWhitelistEdit(t *testing.T) {
+	good := map[string]string{
+		" 203.0.113.5 ": "203.0.113.5", "::ffff:203.0.113.5": "203.0.113.5", "2001:DB8::1": "2001:db8::1",
+		"10.1.2.3/8": "10.0.0.0/8", "192.168.*": "192.168.*", "2001:db8:*": "2001:db8:*",
+	}
+	for in, want := range good {
+		if got, err := CheckWhitelistEntry(in); err != nil || got != want {
+			t.Errorf("CheckWhitelistEntry(%q) = %q, %v; want %q", in, got, err, want)
+		}
+	}
+	for _, bad := range []string{"", "*", "*.*", "0.0.0.0/0", "::/0", "example.com", "1.2.3.4;5.6.7.8", "<x>", "10.0.0.0/33", "1.2.3.*x"} {
+		if got, err := CheckWhitelistEntry(bad); err == nil {
+			t.Errorf("CheckWhitelistEntry(%q) accepted as %q", bad, got)
+		}
+	}
+
+	for name, src := range map[string][]byte{"windows": DefaultConfigXML, "unix": UnixConfigXML} {
+		before, _ := ParseConfig(src)
+		want := []string{"203.0.113.5", "10.0.0.0/8", "192.168.*"}
+		out, err := SetWhitelist(src, want)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		after, err := ParseConfig(out)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if strings.Join(after.WhitelistEntries, ",") != strings.Join(want, ",") {
+			t.Fatalf("%s: whitelist %v", name, after.WhitelistEntries)
+		}
+		if len(after.Tasks) != len(before.Tasks) || after.CheckInterval != before.CheckInterval || len(after.Warnings) != 0 {
+			t.Fatalf("%s: the rest of the file changed", name)
+		}
+		if len(out)-len(src) > 60 || len(src)-len(out) > 60 || !bytes.Equal(out[:20], src[:20]) {
+			t.Fatalf("%s: more than the whitelist line changed", name)
+		}
+		if out, err = SetWhitelist(out, nil); err != nil {
+			t.Fatal(err)
+		}
+		if c, _ := ParseConfig(out); len(c.WhitelistEntries) != 0 {
+			t.Fatalf("%s: whitelist not emptied: %v", name, c.WhitelistEntries)
+		}
+	}
+
+	// a file without the element, and one with the short form
+	for _, src := range []string{"<Config><Global><CheckInterval>30</CheckInterval></Global></Config>", "<Config><Global><WhiteList /></Global></Config>"} {
+		out, err := SetWhitelist([]byte(src), []string{"203.0.113.5"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c, _ := ParseConfig(out); len(c.WhitelistEntries) != 1 || !c.Whitelist.Contains(netip.MustParseAddr("203.0.113.5")) {
+			t.Fatalf("%q -> %s", src, out)
 		}
 	}
 }

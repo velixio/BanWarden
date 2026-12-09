@@ -100,6 +100,38 @@ func TestWebUI(t *testing.T) {
 	if len(st.Pending) != 2 {
 		t.Fatalf("pending: %v", st.Pending)
 	}
+	// whitelist: add an entry that covers a banned address, then remove it
+	if w := do("POST", "/api/whitelist", host, `{"action":"add","entry":"2001:db8::/32"}`, nil); w.Code != http.StatusForbidden {
+		t.Fatalf("whitelist without header: %d", w.Code)
+	}
+	if w := do("POST", "/api/whitelist", host, `{"action":"add","entry":"0.0.0.0/0"}`, mine); w.Code != http.StatusBadRequest {
+		t.Fatalf("whitelist everything: %d", w.Code)
+	}
+	os.Remove(filepath.Join(dir, requestsFileName))
+	if w := do("POST", "/api/whitelist", host, `{"action":"add","entry":"2001:db8::1/32"}`, mine); w.Code != 200 {
+		t.Fatalf("whitelist add: %d %s", w.Code, w.Body)
+	}
+	w = do("GET", "/api/status", host, "", nil)
+	json.Unmarshal(w.Body.Bytes(), &st)
+	if st.Whitelist[len(st.Whitelist)-1] != "2001:db8::/32" || len(st.Rules) == 0 || st.ConfigError != "" {
+		t.Fatalf("after add: %v, %d rules, %q", st.Whitelist, len(st.Rules), st.ConfigError)
+	}
+	if data, _ := os.ReadFile(filepath.Join(dir, requestsFileName)); string(data) != "unban 2001:db8::7\n" {
+		t.Fatalf("the banned address covered by the new entry must be unbanned, got %q", data)
+	}
+	n := len(st.Whitelist)
+	if w := do("POST", "/api/whitelist", host, `{"action":"remove","entry":"2001:db8::/32"}`, mine); w.Code != 200 {
+		t.Fatalf("whitelist remove: %d %s", w.Code, w.Body)
+	}
+	if w := do("POST", "/api/whitelist", host, `{"action":"remove","entry":"2001:db8::/32"}`, mine); w.Code != http.StatusBadRequest {
+		t.Fatalf("removing twice: %d", w.Code)
+	}
+	w = do("GET", "/api/status", host, "", nil)
+	json.Unmarshal(w.Body.Bytes(), &st)
+	if len(st.Whitelist) != n-1 {
+		t.Fatalf("after remove: %v", st.Whitelist)
+	}
+
 	if w := do("GET", "/api/nothing", host, "", nil); w.Code != http.StatusNotFound {
 		t.Fatalf("unknown path: %d", w.Code)
 	}

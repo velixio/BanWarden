@@ -78,7 +78,7 @@ BanWarden turns the pf firewall on if it is off. The data folder is
 ## Web UI
 
 The service has a small web page with the current bans, the rules, the
-whitelist and the log, and buttons to ban and unban. Open it with:
+whitelist and the log, and buttons to ban, unban and change the whitelist. Open it with:
 
 ```
 banwarden ui
@@ -106,6 +106,7 @@ change something need `sudo`.
 | `banwarden.exe scan [minutes]` | Shows what every rule finds in the logs. Changes nothing |
 | `banwarden.exe ban <ip>` | Bans an address permanently |
 | `banwarden.exe unban <ip>` | Removes an address from all ban lists |
+| `banwarden.exe whitelist` | Shows the whitelist. `whitelist add <entry>` and `whitelist remove <entry>` change it |
 | `banwarden.exe start` / `stop` | Starts or stops the service |
 | `banwarden.exe uninstall` | Removes the service and its firewall rules |
 | `banwarden.exe run` | Runs in the terminal window instead of as a service |
@@ -130,8 +131,10 @@ which folder is used.
 | `banwarden.log` | Every ban, unban and problem |
 | `requests.txt` | `ban` and `unban` commands waiting for the service. Removed when applied |
 
-The whitelist in `config.xml` accepts wildcards (`192.168.*`), single addresses
-and ranges (`10.0.0.0/8`), separated by `;`. **Add your own public IP address
+The whitelist accepts wildcards (`192.168.*`), single addresses and ranges
+(`10.0.0.0/8`). Change it in the web UI, with `banwarden whitelist add`, or
+in `config.xml` (entries separated by `;`). An address that is banned when
+you whitelist it is unbanned. **Add your own public IP address
 before you install on a remote server, so that you cannot lock yourself out.**
 
 ## How banning works

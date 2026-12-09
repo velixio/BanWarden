@@ -58,14 +58,18 @@
   button.tiny { padding: 3px 10px; font-size: 13px; }
   button:disabled { opacity: 0.5; cursor: default; }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  #msg { margin-top: 10px; font-size: 14px; min-height: 20px; }
-  #msg.err { color: var(--danger); } #msg.good { color: var(--ok); }
+  .msg { margin-top: 10px; font-size: 14px; min-height: 20px; }
+  .msg.err { color: var(--danger); } .msg.good { color: var(--ok); }
   .banner { padding: 10px 14px; border-radius: 10px; margin-bottom: 16px; border: 1px solid var(--danger); color: var(--danger); background: var(--panel); }
   .tag { display: inline-block; padding: 1px 8px; border-radius: 999px; background: var(--chip); font-size: 12px; font-weight: 600; }
   .tag.on { color: var(--ok); } .tag.off { color: var(--muted); }
   pre { margin: 0; padding: 12px 14px; max-height: 340px; overflow: auto; font: 12.5px/1.5 var(--mono); white-space: pre-wrap; word-break: break-word; }
   .chips { display: flex; gap: 6px; flex-wrap: wrap; }
-  .chips span { font-family: var(--mono); font-size: 13px; background: var(--chip); padding: 2px 8px; border-radius: 6px; }
+  .chips > span { font-family: var(--mono); font-size: 13px; background: var(--chip); padding: 2px 4px 2px 8px; border-radius: 6px;
+                  display: inline-flex; align-items: center; gap: 4px; }
+  .chips button { border: 0; background: none; padding: 0 5px; font-size: 15px; line-height: 1.3; color: var(--muted); border-radius: 4px; }
+  .chips button:hover { color: var(--danger); }
+  form.gap { margin-top: 12px; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -95,7 +99,7 @@
         <button class="primary" type="submit" data-action="ban">Ban permanently</button>
         <button type="submit" data-action="unban">Unban</button>
       </form>
-      <div id="msg" role="status"></div>
+      <div id="msg" class="msg" role="status"></div>
     </div>
   </section>
 
@@ -115,8 +119,15 @@
   </section>
 
   <section>
-    <div class="head"><h2>Whitelist</h2><span class="muted small">never banned</span></div>
-    <div class="body"><div id="white" class="chips"></div></div>
+    <div class="head"><h2>Whitelist</h2><span class="muted small">never banned, also saved in config.xml</span></div>
+    <div class="body">
+      <div id="white" class="chips"></div>
+      <form id="whiteForm" class="gap">
+        <input id="whiteEntry" type="text" placeholder="203.0.113.5, 10.0.0.0/8 or 192.168.*" aria-label="Address, range or pattern to whitelist" autocomplete="off" spellcheck="false">
+        <button type="submit">Add to whitelist</button>
+      </form>
+      <div id="whiteMsg" class="msg" role="status"></div>
+    </div>
   </section>
 
   <section>
@@ -208,8 +219,12 @@ function render(d) {
   ]), "No rules in config.xml.");
 
   const white = $("white");
-  white.replaceChildren(...(d.whitelist.length ? d.whitelist.map(w => el("span", { textContent: w }))
-    : [el("span", { textContent: "empty" })]));
+  white.replaceChildren(...(d.whitelist.length ? d.whitelist.map(w => {
+    const x = el("button", { type: "button", textContent: "\u00d7", title: "Remove from the whitelist" });
+    x.setAttribute("aria-label", "Remove " + w + " from the whitelist");
+    x.onclick = () => changeWhitelist("remove", w);
+    return el("span", null, w, x);
+  }) : [el("span", { className: "muted", textContent: "The whitelist is empty." })]));
 
   const pending = d.pending.length ? ["Waiting for the next check: " + d.pending.join(", "), ""] : [];
   $("log").textContent = pending.concat(d.log).join("\n") || "Nothing logged yet.";
@@ -227,10 +242,41 @@ async function refresh() {
   }
 }
 
-function say(text, kind) {
-  $("msg").textContent = text;
-  $("msg").className = kind || "";
+function say(text, kind, where) {
+  const m = $(where || "msg");
+  m.textContent = text;
+  m.className = "msg " + (kind || "");
 }
+
+async function changeWhitelist(action, entry) {
+  if (busy) return;
+  busy = true;
+  try {
+    const r = await fetch("/api/whitelist", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-BanWarden": "1" },
+      body: JSON.stringify({ action, entry }),
+    });
+    const d = await r.json();
+    if (!r.ok) { say(d.error || "Request failed.", "err", "whiteMsg"); return; }
+    say(action === "add" ? "Added " + entry + ". It is never banned, and an existing ban is lifted."
+                         : "Removed " + entry + " from the whitelist.", "good", "whiteMsg");
+    if (action === "add") $("whiteEntry").value = "";
+    refresh();
+    setTimeout(refresh, 2500);
+  } catch (e) {
+    say("The service did not answer.", "err", "whiteMsg");
+  } finally {
+    busy = false;
+  }
+}
+
+$("whiteForm").addEventListener("submit", ev => {
+  ev.preventDefault();
+  const entry = $("whiteEntry").value.trim();
+  if (!entry) { say("Enter an address, a range or a pattern first.", "err", "whiteMsg"); $("whiteEntry").focus(); return; }
+  changeWhitelist("add", entry);
+});
 
 async function send(action, ip) {
   if (busy) return;

@@ -72,6 +72,7 @@ func (ui *webUI) handler() http.Handler {
 	mux.HandleFunc("GET /api/status", ui.status)
 	mux.HandleFunc("POST /api/ban", ui.request("ban"))
 	mux.HandleFunc("POST /api/unban", ui.request("unban"))
+	mux.HandleFunc("POST /api/whitelist", ui.whitelist)
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Only the names of this computer are accepted. A web page that
@@ -235,6 +236,31 @@ func (ui *webUI) request(action string) http.HandlerFunc {
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"queued": action + " " + ip.String()})
 	}
+}
+
+// whitelist adds or removes one whitelist entry in config.xml.
+func (ui *webUI) whitelist(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("X-BanWarden") != "1" {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "missing header"})
+		return
+	}
+	var body struct {
+		Action string `json:"action"`
+		Entry  string `json:"entry"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<10)).Decode(&body); err != nil || (body.Action != "add" && body.Action != "remove") {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad request"})
+		return
+	}
+	list, err := changeWhitelist(ui.dir, body.Action, body.Entry)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	if ui.wake != nil {
+		ui.wake() // reload config.xml and update the firewall now
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"whitelist": list})
 }
 
 // appendRequest queues a ban or unban for the service.
