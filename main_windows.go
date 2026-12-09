@@ -227,7 +227,18 @@ func (a *app) ensureRecoveryActions() {
 	}
 }
 
+// reuseService handles an install over an existing installation: the
+// service is stopped, pointed at this exe and started again, so that a new
+// version (or a changed config) is really the one that runs afterwards.
 func reuseService(s *mgr.Service, exe string) error {
+	wasRunning := false
+	if st, err := s.Query(); err == nil && st.State != svc.Stopped {
+		wasRunning = true
+	}
+	if err := stopAndWait(s); err != nil {
+		return fmt.Errorf("the installed service could not be stopped: %w", err)
+	}
+	moved := false
 	if c, err := s.Config(); err == nil {
 		want := syscall.EscapeArg(exe)
 		if !strings.EqualFold(c.BinaryPathName, want) {
@@ -235,16 +246,25 @@ func reuseService(s *mgr.Service, exe string) error {
 			if err := s.UpdateConfig(c); err != nil {
 				return fmt.Errorf("the service is installed from another folder and could not be changed: %w", err)
 			}
+			moved = true
 		}
 	}
-	if st, err := s.Query(); err == nil && st.State == svc.Running {
-		fmt.Println("The service is already installed and running.")
-		return nil
+	if err := setRecovery(s); err != nil {
+		fmt.Fprintln(os.Stderr, "Warning: could not set the automatic restart of the service:", err)
 	}
 	if err := s.Start(); err != nil && !errors.Is(err, windows.ERROR_SERVICE_ALREADY_RUNNING) {
-		return fmt.Errorf("the service is already installed but could not be started: %w", err)
+		return fmt.Errorf("the service is installed but could not be started: %w", err)
 	}
-	fmt.Println("The service was already installed and is started now.")
+	switch {
+	case moved:
+		fmt.Println("BanWarden was already installed. The service now uses this exe and was restarted:")
+		fmt.Println(" ", exe)
+	case wasRunning:
+		fmt.Println("BanWarden was already installed. The service was restarted.")
+	default:
+		fmt.Println("BanWarden was already installed. The service is started now.")
+	}
+	fmt.Println("Bans, config.xml and the log were kept.")
 	return nil
 }
 
