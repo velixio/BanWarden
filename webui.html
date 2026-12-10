@@ -173,6 +173,8 @@
   .chips button { border: 0; background: none; height: auto; padding: 0 6px; font-size: 15px; line-height: 1.3; color: inherit; opacity: .6; border-radius: 4px; }
   .chips button:hover { opacity: 1; color: var(--bad); }
   .actions { display: inline-flex; gap: 4px; }
+  /* a remote session that can only look */
+  .viewonly form, .viewonly .actions, .viewonly td button, .viewonly .chips button { display: none !important; }
   [hidden] { display: none !important; }
 
   @media (max-width: 1000px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .grid2, .grid2.even { grid-template-columns: 1fr; } .grid2.even { gap: 12px; } }
@@ -214,6 +216,7 @@
         <button type="button" data-theme-set="" title="Same as this computer">Auto</button>
       </div>
       <span id="state" class="live"><span class="dot"></span><span id="stateText">Connecting</span></span>
+      <span id="viewOnly" class="extra" hidden>Remote session, view only</span>
       <span id="meta" class="extra"></span>
     </div>
   </aside>
@@ -476,7 +479,7 @@ function renderOverview(d) {
   $("nBlocked").textContent = d.temp.length + d.perma.length;
   $("nBlockedSub").textContent = d.temp.length + " temporary, " + d.perma.length + " permanent";
   $("nAttempts").textContent = lastHour;
-  $("nAttemptsSub").textContent = "from " + d.attempts.filter(a => a.lastHour).length + " addresses";
+  $("nAttemptsSub").textContent = (n => "from " + n + (n === 1 ? " address" : " addresses"))(d.attempts.filter(a => a.lastHour).length);
   $("nWatching").textContent = watching;
   $("tileWatching").classList.toggle("alert", watching > 0);
   $("nRules").textContent = active;
@@ -565,6 +568,8 @@ function renderAttempts(d) {
 function render(d) {
   last = d;
   skew = new Date(d.now) - Date.now();
+  document.body.classList.toggle("viewonly", !!d.viewOnly);
+  $("viewOnly").hidden = !d.viewOnly;
   $("meta").textContent = "Version " + d.version + " · " + ({ windows: "Windows", linux: "Linux", darwin: "macOS" }[d.system] || d.system);
   $("tabBans").textContent = d.temp.length + d.perma.length;
   $("tabWhite").textContent = d.whitelist.length;
@@ -612,7 +617,7 @@ $("banFilter").oninput = () => { if (last) renderBans(last); };
 // ---- live connection: the service sends the status when something changes
 let retry = 500;
 function connect() {
-  const ws = new WebSocket("ws://" + location.host + "/api/live");
+  const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/api/live");
   ws.onopen = () => {
     retry = 500;
     $("state").className = "live ok";

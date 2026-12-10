@@ -107,6 +107,39 @@ computer that other people log in to, turn it off with
 `<WebPort>0</WebPort>` in `config.xml` (and restart the service), or change
 the port there.
 
+## Remote viewing
+
+The web UI can also be opened from another computer. This is **off** until
+you turn it on:
+
+```
+banwarden remote on        # HTTPS on port 7879, or: remote on <port>
+banwarden link             # prints a link, open it in your browser
+```
+
+Open the port in the firewall of the server (Linux: `sudo ufw allow 7879/tcp`)
+and of your provider. No static IP address is needed.
+
+How it is kept safe:
+
+- **Always HTTPS.** BanWarden makes the certificate itself, so the
+  connection is encrypted, but the browser cannot verify who made it and
+  warns once. `banwarden link` prints the fingerprint of the certificate; compare it with
+  the one the browser shows to be sure it is your server.
+- **No password.** A link holds a long random secret, works once and must
+  be opened within 15 minutes. The browser then has a session for 12 hours.
+  `banwarden link revoke` ends all links and sessions, `banwarden remote off` too.
+- **View only.** A remote session can look but not ban, unban or change the
+  whitelist. `<RemoteChanges>true</RemoteChanges>` in `config.xml` allows changes.
+- **Optional address list.** With a fixed address, set
+  `<RemoteAllow>203.0.113.5;</RemoteAllow>` and nobody else can connect.
+- **Guessing is banned.** An address that sends 5 wrong links within 10
+  minutes is banned permanently. An expired link of your own does not count.
+- Only hashes of the secrets are stored in the data folder.
+
+The safest way stays a tunnel or VPN, which needs none of this:
+`ssh -L 7878:127.0.0.1:7878 your-server`.
+
 ## Commands
 
 On Linux and macOS the program is called `banwarden`, and commands that
@@ -115,6 +148,8 @@ change something need `sudo`.
 | Command | What it does |
 | --- | --- |
 | `banwarden.exe ui` | Opens the web UI in the browser |
+| `banwarden.exe remote` | Shows whether remote viewing is on. `remote on [port]` and `remote off` change it |
+| `banwarden.exe link` | Makes a one-time link for remote viewing. `link revoke` ends all links and sessions |
 | `banwarden.exe status` | Service state, data folder and all banned addresses |
 | `banwarden.exe scan [minutes]` | Shows what every rule finds in the logs. Changes nothing |
 | `banwarden.exe ban <ip>` | Bans an address permanently |

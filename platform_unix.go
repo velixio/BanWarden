@@ -200,3 +200,11 @@ func openBrowser(url string) error {
 	}
 	return exec.Command("xdg-open", url).Start()
 }
+
+// openPortHint is the command that opens the remote viewing port.
+func openPortHint(port int) string {
+	if runtime.GOOS == "darwin" {
+		return "System Settings > Network > Firewall (pf lets it through by default)"
+	}
+	return fmt.Sprintf("sudo ufw allow %d/tcp", port)
+}

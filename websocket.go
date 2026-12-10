@@ -10,7 +10,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -73,8 +72,11 @@ func (h *hub) poke() {
 func (ui *webUI) live(w http.ResponseWriter, r *http.Request) {
 	// Browsers let any web site open a WebSocket to this computer, so the
 	// page that asks must be our own.
-	p := strconv.Itoa(ui.port)
-	if o := r.Header.Get("Origin"); o != "http://127.0.0.1:"+p && o != "http://localhost:"+p {
+	scheme := "http://"
+	if r.TLS != nil {
+		scheme = "https://"
+	}
+	if r.Header.Get("Origin") != scheme+r.Host { // the local handler already checked Host
 		http.Error(w, "wrong origin", http.StatusForbidden)
 		return
 	}

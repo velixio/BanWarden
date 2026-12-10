@@ -605,3 +605,8 @@ func scanNote(out io.Writer, cache map[string][]core.Event, cacheErr map[string]
 func openBrowser(url string) error {
 	return exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", url).Start()
 }
+
+// openPortHint is the command that opens the remote viewing port.
+func openPortHint(port int) string {
+	return fmt.Sprintf(`netsh advfirewall firewall add rule name="Remote viewing of BanWarden" dir=in action=allow protocol=TCP localport=%d`, port)
+}

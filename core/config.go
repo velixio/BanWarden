@@ -55,14 +55,20 @@ type Task struct {
 
 // Config is the parsed config.xml.
 type Config struct {
-	LogLevel         string
-	CheckInterval    int // seconds between scans
-	WebPort          int // port of the web UI on 127.0.0.1, 0 = off
-	Whitelist        *Whitelist
-	WhitelistEntries []string     // the whitelist as written in config.xml
-	Banlist          []netip.Addr // permanent bans listed in config.xml
-	Tasks            []*Task
-	Warnings         []string // rules that were skipped, with the reason
+	LogLevel      string
+	CheckInterval int // seconds between scans
+	WebPort       int // port of the web UI on 127.0.0.1, 0 = off
+	// Remote viewing: the web UI over HTTPS for other computers, behind a
+	// link made with "banwarden link". Off unless RemotePort is set.
+	RemotePort         int
+	RemoteAllow        *Whitelist // nil = every address may try
+	RemoteAllowEntries []string
+	RemoteChanges      bool // false = remote sessions can only look
+	Whitelist          *Whitelist
+	WhitelistEntries   []string     // the whitelist as written in config.xml
+	Banlist            []netip.Addr // permanent bans listed in config.xml
+	Tasks              []*Task
+	Warnings           []string // rules that were skipped, with the reason
 }
 
 type xmlConfig struct {
@@ -72,6 +78,9 @@ type xmlConfig struct {
 		WebPort       string `xml:"WebPort"`
 		SlowTrigger   string `xml:"SlowTriggerCount"`
 		SlowEventAge  string `xml:"SlowEventAge"`
+		RemotePort    string `xml:"RemotePort"`
+		RemoteAllow   string `xml:"RemoteAllow"`
+		RemoteChanges string `xml:"RemoteChanges"`
 		WhiteList     string `xml:"WhiteList"`
 		Banlist       string `xml:"Banlist"`
 	} `xml:"Global"`
@@ -121,6 +130,26 @@ func ParseConfig(data []byte) (*Config, error) {
 	}
 	if c.CheckInterval < 5 {
 		c.CheckInterval = 5
+	}
+
+	c.RemotePort = atoiDefault(x.Global.RemotePort, 0)
+	if c.RemotePort < 0 || c.RemotePort > 65535 || (c.RemotePort != 0 && c.RemotePort == c.WebPort) {
+		c.Warnings = append(c.Warnings, "RemotePort must be a free port number that is not the WebPort, remote viewing is off")
+		c.RemotePort = 0
+	}
+	c.RemoteChanges = strings.EqualFold(strings.TrimSpace(x.Global.RemoteChanges), "true")
+	for _, p := range strings.Split(x.Global.RemoteAllow, ";") {
+		if p = strings.TrimSpace(p); p != "" {
+			c.RemoteAllowEntries = append(c.RemoteAllowEntries, p)
+		}
+	}
+	if len(c.RemoteAllowEntries) > 0 {
+		allow, bad := NewWhitelist(c.RemoteAllowEntries)
+		for _, b := range bad {
+			// a typing mistake must not open the port for everybody
+			c.Warnings = append(c.Warnings, "RemoteAllow entry ignored: "+b)
+		}
+		c.RemoteAllow = allow
 	}
 
 	var patterns []string

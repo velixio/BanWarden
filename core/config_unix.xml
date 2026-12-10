@@ -11,6 +11,14 @@
 		     0 turns it off. A rule can have its own <SlowTriggerCount>. -->
 		<SlowTriggerCount>10</SlowTriggerCount>
 		<SlowEventAge>3600</SlowEventAge>
+
+		<!-- remote viewing: the web UI over HTTPS for other computers. 0 = off. Turn it on with "banwarden remote on",
+		     then make a link with "banwarden link". The link works once, a session lasts 12 hours.
+		     RemoteAllow: only these addresses can connect (like the whitelist, separated by ;), empty = every address.
+		     RemoteChanges: false = a remote session can only look, true = it can also ban, unban and change the whitelist. -->
+		<RemotePort>0</RemotePort>
+		<RemoteAllow></RemoteAllow>
+		<RemoteChanges>false</RemoteChanges>
 		<!-- never banned: single addresses, wildcards (192.168.*) or ranges (10.0.0.0/8), separated by ; -->
 		<WhiteList>10.0.0.0/8;172.16.0.0/12;192.168.0.0/16;</WhiteList>
 		<!-- always banned, separated by ; -->

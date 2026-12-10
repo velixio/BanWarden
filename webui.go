@@ -41,6 +41,8 @@ type webUI struct {
 	attempts *attemptLog     // shared with the service, has its own lock
 	done     <-chan struct{} // closed when the service stops
 	hub      *hub            // tells the open pages that something changed
+	remote   bool            // served over HTTPS to other computers, see remote.go
+	viewOnly bool            // changes are refused
 }
 
 // startWeb starts the web UI if it is enabled. Problems are logged and do
@@ -65,11 +67,34 @@ func (a *app) startWeb(ctx context.Context) {
 	a.logf("web UI on http://127.0.0.1:%d, open it with: %s ui", port, exeName)
 }
 
+// handler is the local web UI: only the names of this computer are
+// accepted. A web page that points its own domain at 127.0.0.1 (DNS
+// rebinding) is refused.
 func (ui *webUI) handler() http.Handler {
+	routes := ui.routes()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := strconv.Itoa(ui.port)
+		if r.Host != "127.0.0.1:"+p && r.Host != "localhost:"+p {
+			http.Error(w, "wrong host name", http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		routes.ServeHTTP(w, r)
+	})
+}
+
+// routes are the page and its API, for the local and the remote web UI.
+func (ui *webUI) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		live := "ws://" + r.Host
+		if r.TLS != nil {
+			live = "wss://" + r.Host
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self' ws://"+r.Host+"; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self' "+live+"; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 		w.Write(webPage)
 	})
 	mux.HandleFunc("GET /api/status", func(w http.ResponseWriter, _ *http.Request) {
@@ -79,20 +104,21 @@ func (ui *webUI) handler() http.Handler {
 	mux.HandleFunc("POST /api/ban", ui.request("ban"))
 	mux.HandleFunc("POST /api/unban", ui.request("unban"))
 	mux.HandleFunc("POST /api/whitelist", ui.whitelist)
+	return mux
+}
 
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Only the names of this computer are accepted. A web page that
-		// points its own domain at 127.0.0.1 (DNS rebinding) is refused.
-		p := strconv.Itoa(ui.port)
-		if r.Host != "127.0.0.1:"+p && r.Host != "localhost:"+p {
-			http.Error(w, "wrong host name", http.StatusForbidden)
-			return
-		}
-		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Referrer-Policy", "no-referrer")
-		mux.ServeHTTP(w, r)
-	})
+// mayChange refuses a change that comes without our header (a plain HTML
+// form on another web site cannot send it) or from a view-only session.
+func (ui *webUI) mayChange(w http.ResponseWriter, r *http.Request) bool {
+	if r.Header.Get("X-BanWarden") != "1" {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "missing header"})
+		return false
+	}
+	if ui.viewOnly {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "This remote session can only look. Changes are turned on with <RemoteChanges> in config.xml."})
+		return false
+	}
+	return true
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
@@ -137,13 +163,14 @@ type webStatus struct {
 	Rules         []webRule      `json:"rules"`
 	Log           []string       `json:"log"`
 	Attempts      []attemptGroup `json:"attempts"`
+	ViewOnly      bool           `json:"viewOnly"` // a remote session that cannot change anything
 	Timeline      []int          `json:"timeline"` // attempts per minute, last hour, oldest first
 }
 
 // buildStatus collects everything the page shows.
 func (ui *webUI) buildStatus(now time.Time) webStatus {
 	st := webStatus{
-		Version: version, System: runtime.GOOS, DataDir: ui.dir, Now: now,
+		Version: version, System: runtime.GOOS, DataDir: ui.dir, Now: now, ViewOnly: ui.viewOnly,
 		Whitelist: []string{}, Temp: []webBan{}, Perma: []webBan{}, Pending: []string{}, Rules: []webRule{},
 	}
 
@@ -233,9 +260,7 @@ func tailLines(path string, maxBytes int64) []string {
 
 func (ui *webUI) request(action string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		// A custom header cannot be sent by a plain HTML form on another site.
-		if r.Header.Get("X-BanWarden") != "1" {
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": "missing header"})
+		if !ui.mayChange(w, r) {
 			return
 		}
 		var body struct {
@@ -275,8 +300,7 @@ func (ui *webUI) request(action string) http.HandlerFunc {
 
 // whitelist adds or removes one whitelist entry in config.xml.
 func (ui *webUI) whitelist(w http.ResponseWriter, r *http.Request) {
-	if r.Header.Get("X-BanWarden") != "1" {
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": "missing header"})
+	if !ui.mayChange(w, r) {
 		return
 	}
 	var body struct {

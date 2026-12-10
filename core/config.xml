@@ -18,6 +18,14 @@
 		<SlowTriggerCount>10</SlowTriggerCount>
 		<SlowEventAge>3600</SlowEventAge>
 
+		<!-- remote viewing: the web UI over HTTPS for other computers. 0 = off. Turn it on with "banwarden remote on",
+		     then make a link with "banwarden link". The link works once, a session lasts 12 hours.
+		     RemoteAllow: only these addresses can connect (like the whitelist, separated by ;), empty = every address.
+		     RemoteChanges: false = a remote session can only look, true = it can also ban, unban and change the whitelist. -->
+		<RemotePort>0</RemotePort>
+		<RemoteAllow></RemoteAllow>
+		<RemoteChanges>false</RemoteChanges>
+
 		<!-- this is the whitelist. ips matching this pattern will never get banned, not temporarily and not permanently-->
 		<WhiteList>192.168.*;10.0.0.*;127.0.0.1;</WhiteList>
 		<!-- this is the list of permanently banned ips. (blacklist) - those bans will never get lifted automatically-->

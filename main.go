@@ -58,6 +58,10 @@ func usage() string {
                     with: whitelist add <entry>, whitelist remove <entry>
   NAME run          run in this window instead of as a service
   NAME ui           open the web UI in the browser
+  NAME remote       show whether the web UI can be opened from other
+                    computers; change it with: remote on [port], remote off
+  NAME link         make a link that opens the web UI from another computer
+                    (works once, 15 minutes); end all with: link revoke
 
 ` + platformUsage
 	return strings.ReplaceAll(text, "NAME", exeName)
@@ -107,6 +111,10 @@ func main() {
 		err = whitelistCommand(os.Args[2:])
 	case "ui", "web":
 		err = openUI()
+	case "remote":
+		err = remoteCommand(os.Args[2:])
+	case "link":
+		err = linkCommand(os.Args[2:])
 	case "version", "-v", "--version":
 		fmt.Println(version)
 	default:
@@ -145,6 +153,9 @@ type app struct {
 
 	attempts *attemptLog // what the rules found, for the web UI
 	hub      *hub        // tells the open web UI pages that something changed
+
+	remote    *remoteServer // remote viewing, nil when off
+	remoteKey string        // the remote settings it was started with
 
 	logMu sync.Mutex
 	wake  chan struct{} // the web UI asks for a check right now
@@ -242,6 +253,7 @@ func (a *app) loop(ctx context.Context) {
 	a.stop = ctx
 	a.logf("BanWarden %s started, data folder %s, %d address(es) on the ban list", version, a.dir, len(a.eng.BanList()))
 	a.startWeb(ctx)
+	a.syncRemote(ctx)
 	for {
 		a.safeCycle()
 		select {
@@ -283,6 +295,7 @@ func (a *app) runCycle(now time.Time) {
 			a.logf("config.xml changed but is invalid, keeping the previous rules: %v", err)
 		} else {
 			a.eng.ImportConfigBans(a.cfg.Banlist, now)
+			a.syncRemote(a.stop)
 		}
 	}
 

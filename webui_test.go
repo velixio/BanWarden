@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -146,4 +147,13 @@ func TestWebUI(t *testing.T) {
 	if w := do("GET", "/api/nothing", host, "", nil); w.Code != http.StatusNotFound {
 		t.Fatalf("unknown path: %d", w.Code)
 	}
+}
+
+func mustURL(t *testing.T, s string) *url.URL {
+	t.Helper()
+	u, err := url.Parse(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return u
 }
