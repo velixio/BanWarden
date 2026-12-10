@@ -8,9 +8,17 @@ import (
 	"time"
 
 	"banwarden/core"
+
+	"golang.org/x/sys/unix"
 )
 
 // macOS: logs from the unified log, bans in pf, service in launchd.
+
+// the requests that read and set the terminal mode (term_unix.go)
+const (
+	ioctlGetTermios = unix.TIOCGETA
+	ioctlSetTermios = unix.TIOCSETA
+)
 
 const (
 	dataDirPath = "/Library/Application Support/BanWarden"

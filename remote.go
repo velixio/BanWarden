@@ -60,30 +60,66 @@ const (
 
 // ---- certificate
 
-// ensureCert loads the certificate of the remote port and makes one if
-// there is none or it is about to end. It returns the SHA-256 fingerprint
-// that browsers show in the certificate details.
+// certRenewBefore: a certificate with less time left is made new, with the
+// same key.
+const certRenewBefore = 30 * 24 * time.Hour
+
+// ensureCert loads the certificate of the remote port and the server port,
+// and makes one if there is none or it is about to end. It returns the
+// SHA-256 fingerprint that browsers show in the certificate details.
+//
+// A renewed certificate keeps the private key. Machines that joined this
+// server check the key (keyPin), not the certificate, so they stay
+// connected across a renewal.
 func ensureCert(dir string) (tls.Certificate, string, error) {
 	path := filepath.Join(dir, remoteCertFile)
 	for try := 0; try < 2; try++ {
+		var key *ecdsa.PrivateKey
 		if data, err := os.ReadFile(path); err == nil {
 			if cert, err := tls.X509KeyPair(data, data); err == nil {
-				if leaf, err := x509.ParseCertificate(cert.Certificate[0]); err == nil && time.Until(leaf.NotAfter) > 30*24*time.Hour {
+				if time.Until(cert.Leaf.NotAfter) > certRenewBefore {
 					return cert, fingerprint(cert.Certificate[0]), nil
 				}
+				key, _ = cert.PrivateKey.(*ecdsa.PrivateKey)
+			} else {
+				key = keyFromPEM(data) // the certificate part is damaged, the key may be fine
 			}
-			os.Remove(path) // unusable or ending soon
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return tls.Certificate{}, "", err
 		}
-		data, err := newCert()
+		if key != nil {
+			// renewal: the same key, so the file is simply replaced. If the
+			// service and the command line both do it, both certificates
+			// have this key and either one is fine.
+			data, err := newCert(key, time.Now())
+			if err == nil {
+				err = writeSecretFile(path, data)
+			}
+			if err != nil {
+				return tls.Certificate{}, "", err
+			}
+			continue
+		}
+		key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 		if err != nil {
 			return tls.Certificate{}, "", err
 		}
-		// The service and the command line may both arrive here. Link
-		// creates the file only if it does not exist, so both end up
-		// with the same certificate.
+		data, err := newCert(key, time.Now())
+		if err != nil {
+			return tls.Certificate{}, "", err
+		}
+		// A new key: the service and the command line may both arrive
+		// here. Link creates the file only if it does not exist, so both
+		// end up with the same key. An unusable file is moved aside first.
+		if _, err := os.Stat(path); err == nil {
+			os.Rename(path, path+".broken")
+		}
 		tmp := path + ".tmp" + strconv.Itoa(os.Getpid())
 		if err := os.WriteFile(tmp, data, 0o600); err != nil {
 			return tls.Certificate{}, "", err
+		}
+		if err := restrictFile(tmp); err != nil {
+			secretWarnOnce.Do(func() { secretLog("cannot limit the access to %s to administrators: %v", remoteCertFile, err) })
 		}
 		err = os.Link(tmp, path)
 		os.Remove(tmp)
@@ -94,11 +130,61 @@ func ensureCert(dir string) (tls.Certificate, string, error) {
 	return tls.Certificate{}, "", fmt.Errorf("cannot create %s", path)
 }
 
-func newCert() ([]byte, error) {
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		return nil, err
+// keyFromPEM finds the private key in remote-cert.pem, nil if there is none.
+func keyFromPEM(data []byte) *ecdsa.PrivateKey {
+	for {
+		var b *pem.Block
+		if b, data = pem.Decode(data); b == nil {
+			return nil
+		}
+		if b.Type == "PRIVATE KEY" {
+			if k, err := x509.ParsePKCS8PrivateKey(b.Bytes); err == nil {
+				if ec, ok := k.(*ecdsa.PrivateKey); ok {
+					return ec
+				}
+			}
+		}
 	}
+}
+
+// keyPin is the SHA-256 of the certificate's public key (its
+// SubjectPublicKeyInfo) in hex. It is the part of the join code that
+// machines check; it stays the same when the certificate is renewed.
+func keyPin(cert tls.Certificate) string {
+	leaf := cert.Leaf
+	if leaf == nil {
+		var err error
+		if leaf, err = x509.ParseCertificate(cert.Certificate[0]); err != nil {
+			return ""
+		}
+	}
+	sum := sha256.Sum256(leaf.RawSubjectPublicKeyInfo)
+	return hex.EncodeToString(sum[:])
+}
+
+// certGetter serves the certificate and renews it when it is about to end,
+// so a service that runs for years never shows browsers an expired one.
+func certGetter(dir string, cert tls.Certificate) func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+	var mu sync.Mutex
+	current := &cert
+	return func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if current.Leaf != nil && time.Until(current.Leaf.NotAfter) < certRenewBefore {
+			if c, _, err := ensureCert(dir); err == nil {
+				current = &c
+			}
+		}
+		return current, nil
+	}
+}
+
+// newCert makes a self-signed certificate for the key, valid from now.
+func newCert(key *ecdsa.PrivateKey, now time.Time) ([]byte, error) {
+	return newCertValid(key, now.Add(-time.Hour), now.Add(certLifetime))
+}
+
+func newCertValid(key *ecdsa.PrivateKey, notBefore, notAfter time.Time) ([]byte, error) {
 	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 120))
 	if err != nil {
 		return nil, err
@@ -107,8 +193,8 @@ func newCert() ([]byte, error) {
 	tpl := &x509.Certificate{
 		SerialNumber:          serial,
 		Subject:               pkix.Name{CommonName: "BanWarden on " + host},
-		NotBefore:             time.Now().Add(-time.Hour),
-		NotAfter:              time.Now().Add(certLifetime),
+		NotBefore:             notBefore,
+		NotAfter:              notAfter,
 		KeyUsage:              x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 		BasicConstraintsValid: true,
@@ -163,23 +249,24 @@ func hashSecret(s string) string {
 }
 
 func readLinks(dir string) remoteLinks {
-	var l remoteLinks
-	if data, err := os.ReadFile(filepath.Join(dir, remoteLinksFile)); err == nil {
-		json.Unmarshal(data, &l)
-	}
+	l, _ := loadLinks(dir)
 	return l
 }
 
-func writeJSONFile(path string, v any) error {
-	data, err := json.MarshalIndent(v, "", "  ")
+// loadLinks is readLinks for a change: a file that exists but cannot be
+// read is an error, so it is not overwritten with an empty list (on
+// Windows the error repeats the command as Administrator).
+func loadLinks(dir string) (remoteLinks, error) {
+	var l remoteLinks
+	data, err := os.ReadFile(filepath.Join(dir, remoteLinksFile))
 	if err != nil {
-		return err
+		if errors.Is(err, os.ErrNotExist) {
+			err = nil
+		}
+		return l, err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	json.Unmarshal(data, &l)
+	return l, nil
 }
 
 // newLink stores a new one-time link and returns its secret.
@@ -189,7 +276,10 @@ func newLink(dir string, now time.Time) (string, error) {
 		return "", err
 	}
 	secret := base64.RawURLEncoding.EncodeToString(raw)
-	l := readLinks(dir)
+	l, err := loadLinks(dir)
+	if err != nil {
+		return "", err
+	}
 	keep := l.Links[:0]
 	for _, k := range l.Links {
 		// used and expired links stay a day, so that opening one again
@@ -207,51 +297,7 @@ func revokeLinks(dir string, now time.Time) error {
 	return writeJSONFile(filepath.Join(dir, remoteLinksFile), remoteLinks{Revoked: now, Links: []remoteLink{}})
 }
 
-// ---- sessions (kept by the service)
-
-type remoteSession struct {
-	Created time.Time `json:"created"`
-	Expires time.Time `json:"expires"`
-}
-
-type remoteAuth struct {
-	dir string
-
-	mu       sync.Mutex
-	Sessions map[string]remoteSession `json:"sessions"`   // by hash of the cookie
-	Used     map[string]time.Time     `json:"used_links"` // by hash of the link secret
-	guesses  map[netip.Addr][]time.Time
-}
-
-func loadRemoteAuth(dir string) *remoteAuth {
-	a := &remoteAuth{dir: dir}
-	if data, err := os.ReadFile(filepath.Join(dir, remoteSessionsFile)); err == nil {
-		json.Unmarshal(data, a)
-	}
-	if a.Sessions == nil {
-		a.Sessions = map[string]remoteSession{}
-	}
-	if a.Used == nil {
-		a.Used = map[string]time.Time{}
-	}
-	a.guesses = map[netip.Addr][]time.Time{}
-	return a
-}
-
-// save is called with the lock held.
-func (a *remoteAuth) save(now time.Time) {
-	for h, s := range a.Sessions {
-		if !now.Before(s.Expires) {
-			delete(a.Sessions, h)
-		}
-	}
-	for h, at := range a.Used {
-		if now.Sub(at) > 48*time.Hour {
-			delete(a.Used, h)
-		}
-	}
-	writeJSONFile(filepath.Join(a.dir, remoteSessionsFile), a)
-}
+// ---- links: exchanged for a session (remoteAuth, auth.go)
 
 const (
 	linkOK      = iota
@@ -271,11 +317,10 @@ func (a *remoteAuth) open(secret string, now time.Time) (cookie string, result i
 		if _, used := a.Used[h]; used || !now.Before(l.Expires) {
 			return "", linkExpired
 		}
-		raw := make([]byte, 32)
-		if _, err := rand.Read(raw); err != nil {
+		cookie, err := newSecret(32)
+		if err != nil {
 			return "", linkExpired
 		}
-		cookie = base64.RawURLEncoding.EncodeToString(raw)
 		a.Used[h] = now
 		a.Sessions[hashSecret(cookie)] = remoteSession{Created: now, Expires: now.Add(sessionLifetime)}
 		a.save(now)
@@ -284,115 +329,118 @@ func (a *remoteAuth) open(secret string, now time.Time) (cookie string, result i
 	return "", linkUnknown
 }
 
+// valid reports whether a cookie belongs to a link session.
 func (a *remoteAuth) valid(cookie string, now time.Time) bool {
-	if cookie == "" {
-		return false
-	}
+	return cookie != "" && a.validHash(hashSecret(cookie), now)
+}
+
+func (a *remoteAuth) validHash(h string, now time.Time) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	s, ok := a.Sessions[hashSecret(cookie)]
-	if !ok || !now.Before(s.Expires) {
+	s, ok := a.Sessions[h]
+	if !ok || s.Admin || !now.Before(s.Expires) {
 		return false
 	}
 	return s.Created.After(readLinks(a.dir).Revoked)
 }
 
-// guess counts a wrong link and returns how many this address has sent
-// within the window.
-func (a *remoteAuth) guess(ip netip.Addr, now time.Time, count bool) int {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	keep := a.guesses[ip][:0]
-	for _, at := range a.guesses[ip] {
-		if now.Sub(at) < guessWindow {
-			keep = append(keep, at)
-		}
-	}
-	if count {
-		keep = append(keep, now)
-	}
-	if len(keep) == 0 {
-		delete(a.guesses, ip)
-	} else {
-		a.guesses[ip] = keep
-	}
-	return len(keep)
-}
-
 // ---- the HTTPS server
 
 type remoteServer struct {
-	ui    *webUI // the same pages as the local web UI
-	auth  *remoteAuth
+	ui    *webUI // the same pages and sessions (ui.auth) as the local web UI
 	allow *core.Whitelist
 	logf  func(string, ...any)
 	srv   *http.Server
+
+	once   sync.Once
+	routes http.Handler
 }
 
+// remotePage is a small page of its own: a message instead of the web UI.
+// It has the colours of the web UI and follows the light or dark setting
+// of the computer.
 func remotePage(w http.ResponseWriter, code int, title, text string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 	w.WriteHeader(code)
-	fmt.Fprintf(w, `<!DOCTYPE html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>BanWarden</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0f17;color:#e8ecf3;font:15px/1.5 "Segoe UI",system-ui,sans-serif}
-div{max-width:440px;padding:28px}h1{font-size:20px;margin:0 0 8px}p{margin:0;color:#9aa6ba}code{color:#e8ecf3}</style>
-<div><h1>%s</h1><p>%s</p></div></html>`, html.EscapeString(title), text)
+	fmt.Fprintf(w, `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BanWarden</title><style>
+:root{--page:#f3f5f9;--card:#fff;--line:#e3e7ee;--text:#131a26;--muted:#5d6b82;--grid:#edf0f5;--accent:#257de0;--shadow:0 1px 2px rgba(16,24,39,.06);color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--page:#0b0f17;--card:#141a25;--line:#242d3d;--text:#e8ecf3;--muted:#9aa6ba;--grid:#1e2635;--accent:#338ced;--shadow:none;color-scheme:dark}}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--page);color:var(--text);
+font:14px/1.55 "Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,Roboto,"Helvetica Neue",sans-serif;padding:20px}
+main{width:100%%;max-width:460px;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);padding:26px 28px}
+.brand{display:flex;align-items:center;gap:10px;font-size:15px;font-weight:650;margin-bottom:18px}.brand svg{width:26px;height:26px}
+h1{font-size:19px;margin:0 0 8px;letter-spacing:-.015em;font-weight:650}p{margin:0;color:var(--muted)}a{color:var(--accent);font-weight:600}
+code{font-family:ui-monospace,"Cascadia Mono",SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;background:var(--grid);color:var(--text);padding:1px 6px;border-radius:4px;white-space:nowrap}
+</style></head><body><main><div class="brand">%s<span>BanWarden</span></div><h1>%s</h1><p>%s</p></main></body></html>`, brandIcon, html.EscapeString(title), text)
 }
 
+// brandIcon is the shield of the web UI.
+const brandIcon = `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 2.5 4 5.5v6c0 4.7 3.3 8.6 8 10 4.7-1.4 8-5.3 8-10v-6l-8-3Z" fill="#257de0"/><path d="m8.5 12 2.5 2.5 4.5-5" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+
 func (rs *remoteServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	now := time.Now()
-	ap, err := netip.ParseAddrPort(r.RemoteAddr)
-	if err != nil {
+	rs.once.Do(func() { rs.routes = rs.ui.routes() })
+	ip, ok := clientIP(r)
+	if !ok {
 		http.Error(w, "bad address", http.StatusBadRequest)
 		return
 	}
-	ip := ap.Addr().Unmap().WithZone("")
+	// the allow list comes first, also for the sign-in
 	if rs.allow != nil && !rs.allow.Contains(ip) {
 		http.Error(w, "not allowed from this address", http.StatusForbidden)
 		return
 	}
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Referrer-Policy", "no-referrer")
+	securityHeaders(w)
 	w.Header().Set("X-Robots-Tag", "noindex")
 
 	if secret, ok := strings.CutPrefix(r.URL.Path, "/l/"); ok && r.Method == http.MethodGet {
-		if rs.auth.guess(ip, now, false) >= guessLimit {
-			remotePage(w, http.StatusTooManyRequests, "Too many wrong links", "This address is blocked.")
-			return
-		}
-		cookie, result := rs.auth.open(secret, now)
-		switch result {
-		case linkOK:
-			http.SetCookie(w, &http.Cookie{Name: remoteCookie, Value: cookie, Path: "/", MaxAge: int(sessionLifetime / time.Second),
-				Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
-			rs.logf("remote viewing: session opened from %s", ip)
-			http.Redirect(w, r, "/", http.StatusSeeOther)
-		case linkExpired:
-			remotePage(w, http.StatusGone, "This link no longer works",
-				"A link works once and for 15 minutes. Make a new one on the server with <code>"+exeName+" link</code>.")
-		default:
-			if n := rs.auth.guess(ip, now, true); n == guessLimit {
-				rs.logf("remote viewing: %d wrong links from %s, banning it", n, ip)
-				if !ip.IsLoopback() {
-					appendRequest(rs.ui.dir, "ban", ip)
-					if rs.ui.wake != nil {
-						rs.ui.wake()
-					}
+		rs.openLink(w, r, ip, secret)
+		return
+	}
+	rs.ui.gate(w, r, rs.routes)
+}
+
+// openLink exchanges a one-time link for a session. With an admin login
+// links are not used at all.
+func (rs *remoteServer) openLink(w http.ResponseWriter, r *http.Request, ip netip.Addr, secret string) {
+	auth := rs.ui.authStore()
+	now := auth.now()
+	switch m := auth.mode(); {
+	case m.locked:
+		lockedPage(w)
+		return
+	case m.required:
+		remotePage(w, http.StatusForbidden, "Sign in instead",
+			`This server has an admin login, so links are not used. <a href="/">Sign in</a> with the password and a code of your authenticator app.`)
+		return
+	}
+	if auth.guess(ip, now, false) >= guessLimit {
+		remotePage(w, http.StatusTooManyRequests, "Too many wrong links", "This address is blocked.")
+		return
+	}
+	cookie, result := auth.open(secret, now)
+	switch result {
+	case linkOK:
+		http.SetCookie(w, &http.Cookie{Name: remoteCookie, Value: cookie, Path: "/", MaxAge: int(sessionLifetime / time.Second),
+			Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+		rs.logf("remote viewing: session opened from %s", ip)
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+	case linkExpired:
+		remotePage(w, http.StatusGone, "This link no longer works",
+			"A link works once and for 15 minutes. Make a new one on the server with <code>"+exeName+" link</code>.")
+	default:
+		if n := auth.guess(ip, now, true); n == guessLimit {
+			rs.logf("remote viewing: %d wrong links from %s, banning it", n, ip)
+			if !ip.IsLoopback() {
+				appendRequest(rs.ui.dir, "ban", ip)
+				if rs.ui.wake != nil {
+					rs.ui.wake()
 				}
 			}
-			remotePage(w, http.StatusNotFound, "This link is not valid", "Make one on the server with <code>"+exeName+" link</code>.")
 		}
-		return
+		remotePage(w, http.StatusNotFound, "This link is not valid", "Make one on the server with <code>"+exeName+" link</code>.")
 	}
-
-	c, _ := r.Cookie(remoteCookie)
-	if c == nil || !rs.auth.valid(c.Value, now) {
-		remotePage(w, http.StatusUnauthorized, "BanWarden",
-			"To look at this server, make a link on it with <code>"+exeName+" link</code> and open it here. A session lasts 12 hours.")
-		return
-	}
-	rs.ui.routes().ServeHTTP(w, r)
 }
 
 // syncRemote starts, restarts or stops remote viewing after config.xml
@@ -426,18 +474,16 @@ func (a *app) syncRemote(ctx context.Context) {
 	}
 	rs := &remoteServer{
 		ui: &webUI{dir: a.dir, port: a.cfg.RemotePort, wake: a.wakeUp, attempts: a.attempts, done: ctx.Done(), hub: a.hub,
-			remote: true, viewOnly: !a.cfg.RemoteChanges},
-		auth:  loadRemoteAuth(a.dir),
+			remote: true, viewOnly: !a.cfg.RemoteChanges, fleet: a.fleet, agent: a.agent, auth: a.auth, logf: a.logf},
 		allow: a.cfg.RemoteAllow,
 		logf:  a.logf,
 	}
 	rs.srv = &http.Server{
 		Handler:           rs,
 		ReadHeaderTimeout: 10 * time.Second,
-		TLSConfig:         &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12},
+		TLSConfig:         &tls.Config{GetCertificate: certGetter(a.dir, cert), MinVersion: tls.VersionTLS12},
 		// HTTP/1.1 only: the live connection (WebSocket) needs it
 		TLSNextProto: map[string]func(*http.Server, *tls.Conn, http.Handler){},
-		ErrorLog:     nil,
 	}
 	a.remote = rs
 	go rs.srv.ServeTLS(ln, "", "")
@@ -453,7 +499,11 @@ func (a *app) syncRemote(ctx context.Context) {
 	if a.cfg.RemoteAllow != nil {
 		from = strings.Join(a.cfg.RemoteAllowEntries, ", ")
 	}
-	a.logf("remote viewing on port %d (HTTPS, %s, from %s), make a link with: %s link", a.cfg.RemotePort, mode, from, exeName)
+	if accountExists(a.dir) {
+		a.logf("remote viewing on port %d (HTTPS, admin login, from %s)", a.cfg.RemotePort, from)
+	} else {
+		a.logf("remote viewing on port %d (HTTPS, %s, from %s), make a link with: %s link", a.cfg.RemotePort, mode, from, exeName)
+	}
 	a.logf("remote viewing certificate fingerprint (SHA-256): %s", print)
 }
 
@@ -510,7 +560,11 @@ func remoteCommand(args []string) error {
 		}
 		fmt.Printf("Remote viewing is on (HTTPS, port %d).\n\n", port)
 		fmt.Printf("1. Open the port in the firewall of this server and of your provider:\n   %s\n", openPortHint(port))
-		fmt.Printf("2. Make a link:\n   %s link\n", exeName)
+		if accountExists(dir) {
+			fmt.Printf("2. Open https://<this server>:%d/ in a browser and sign in with the admin login.\n", port)
+		} else {
+			fmt.Printf("2. Make a link:\n   %s link\n", exeName)
+		}
 	case "off":
 		if err := setRemotePort(dir, 0); err != nil {
 			return err
@@ -550,8 +604,7 @@ func askYes(question string) bool {
 		return false
 	}
 	fmt.Print(question + " [Y/n] ")
-	var answer string
-	fmt.Scanln(&answer)
+	answer, _ := readLine()
 	answer = strings.ToLower(strings.TrimSpace(answer))
 	return answer == "" || answer == "y" || answer == "yes"
 }
@@ -592,6 +645,17 @@ func linkCommand(args []string) error {
 		default:
 			host = a
 		}
+	}
+	if accountExists(dir) {
+		p := defaultRemote
+		if cfg, err := core.LoadConfig(filepath.Join(dir, "config.xml")); err == nil && cfg.RemotePort != 0 {
+			p = cfg.RemotePort
+		}
+		fmt.Println("This computer has an admin login, so one-time links are not used.")
+		fmt.Println("Open the remote port in a browser and sign in with the password and a code")
+		fmt.Printf("of your authenticator app: https://%s/\n", net.JoinHostPort(ownAddress(), strconv.Itoa(p)))
+		fmt.Printf("Turn remote viewing on with: %s remote on [port]. Show the login with: %s admin status\n", exeName, exeName)
+		return nil
 	}
 
 	cfg, err := core.LoadConfig(filepath.Join(dir, "config.xml"))

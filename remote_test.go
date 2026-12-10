@@ -32,8 +32,7 @@ func TestRemoteViewing(t *testing.T) {
 	var logged []string
 	woken := 0
 	rs := &remoteServer{
-		ui:   &webUI{dir: dir, port: 7879, attempts: newAttemptLog(), hub: &hub{}, wake: func() { woken++ }, remote: true, viewOnly: true},
-		auth: loadRemoteAuth(dir),
+		ui:   &webUI{dir: dir, port: 7879, attempts: newAttemptLog(), hub: &hub{}, wake: func() { woken++ }, remote: true, viewOnly: true, auth: loadRemoteAuth(dir)},
 		logf: func(f string, a ...any) { logged = append(logged, f) },
 	}
 	srv := httptest.NewUnstartedServer(rs)
@@ -120,7 +119,7 @@ func TestRemoteViewing(t *testing.T) {
 	}
 
 	// a restart keeps the session, a revoke ends it
-	rs.auth = loadRemoteAuth(dir)
+	rs.ui.auth = loadRemoteAuth(dir)
 	if code, _ := get("/api/status"); code != 200 {
 		t.Fatalf("session after restart: %d", code)
 	}

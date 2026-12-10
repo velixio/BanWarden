@@ -36,6 +36,9 @@ func platformMain() bool { return false }
 // elevate does nothing here: use sudo.
 func elevate(bool) (int, bool) { return 0, false }
 
+// keepWindowOpen is for the own window of an elevated command on Windows.
+func keepWindowOpen() {}
+
 func isRoot() bool { return os.Geteuid() == 0 }
 
 var errNeedRoot = fmt.Errorf("this needs root: %w", os.ErrPermission)

@@ -101,11 +101,68 @@ or go to `http://127.0.0.1:7878` in a browser on the same computer (on
 Windows the installer also adds a Start menu entry). From another computer,
 forward the port first: `ssh -L 7878:127.0.0.1:7878 your-server`.
 
-The page has **no login**. It is reachable from the computer itself only,
-but there every user and every program can open it and ban or unban. On a
-computer that other people log in to, turn it off with
-`<WebPort>0</WebPort>` in `config.xml` (and restart the service), or change
-the port there.
+Without an admin login the page has **no login**. It is reachable from the
+computer itself only, but there every user and every program can open it
+and ban or unban. On a computer that other people log in to, set up the
+admin login (next section), or turn the page off with `<WebPort>0</WebPort>`
+in `config.xml` (and restart the service).
+
+## Admin login
+
+The admin login protects the web UI with a password and a code of an
+authenticator app on your phone (two-factor authentication: Google
+Authenticator, Microsoft Authenticator, Aegis, 1Password and others). Set it
+up in a terminal on the computer:
+
+```
+banwarden admin setup
+```
+
+It asks for a password twice (at least 12 characters, not shown while you
+type), shows a key for the app, asks for a code of the app to check that it
+works, and prints 8 recovery codes. Write them down: each one works once
+instead of a code, for example when the phone is lost. They are not shown
+again. On Windows the questions appear in a new Administrator window.
+
+From then on the local page and the remote viewing port both show a sign-in
+page, and one-time links are not used any more. **A server (see below)
+needs the admin login**: until it is set up, its web UI only says how to set
+it up. The machines that connect to it are not affected.
+
+- A session lasts at most 12 hours, and ends after 60 minutes without use.
+  An open page counts as use. **Sign out** is at the bottom of the side bar;
+  **Everywhere** ends every session on every computer.
+- Creating a join command, removing a machine, turning the server on or off
+  and signing out everywhere ask for a fresh code of the app (one entered
+  within the last 5 minutes; the code of the sign-in counts).
+- A code works once. A wrong password or code never says which of the two
+  was wrong.
+- **Guessing is banned.** An address with 5 wrong sign-ins or codes within
+  10 minutes is banned (this computer itself is only refused for a while).
+  More than 20 wrong sign-ins from all addresses together within 10 minutes
+  stop all sign-ins for 5 minutes; open sessions keep working.
+- Signing in and out, wrong sign-ins and every change made by a signed-in
+  session or sent to another machine are written to the log, with the
+  address.
+- `admin.json` holds a slow hash of the password (PBKDF2-SHA256), the key of
+  the app and hashes of the recovery codes. Only administrators can read it.
+
+| Command | What it does |
+| --- | --- |
+| `banwarden admin` | Shows whether the login is set up, whether the web UI needs it, and the open sessions |
+| `banwarden admin setup` | Sets up the login, or replaces it (this ends all sessions) |
+| `banwarden admin password` | Changes the password (asks the old one and a code) |
+| `banwarden admin reset-2fa` | New key for the app and new recovery codes (asks the password) |
+| `banwarden admin signout` | Ends all sessions |
+| `banwarden admin remove` | Removes the login (asks the password and a code). Not possible while this computer is a server |
+
+Whoever can change the files in the data folder can replace `admin.json`, so
+these commands need administrator rights and nothing more.
+
+**Development mode.** For testing a server without the login, set
+`<DevMode>true</DevMode>` in `config.xml`. The page then shows a red warning
+and the log says it at every start. Never use it on a real server. It has
+no effect once an admin login exists.
 
 ## Remote viewing
 
@@ -131,11 +188,14 @@ How it is kept safe:
   connection is encrypted, but the browser cannot verify who made it and
   warns once. `banwarden link` prints the fingerprint of the certificate; compare it with
   the one the browser shows to be sure it is your server.
-- **No password.** A link holds a long random secret, works once and must
-  be opened within 15 minutes. The browser then has a session for 12 hours.
-  `banwarden link revoke` ends all links and sessions, `banwarden remote off` too.
-- **View only.** A remote session can look but not ban, unban or change the
+- **A link instead of a password**, as long as there is no admin login. A
+  link holds a long random secret, works once and must be opened within 15
+  minutes. The browser then has a session for 12 hours. `banwarden link
+  revoke` ends all links and sessions, `banwarden remote off` too. With the
+  admin login, the remote port asks for it instead, and links are not used.
+- **View only.** A link session can look but not ban, unban or change the
   whitelist. `<RemoteChanges>true</RemoteChanges>` in `config.xml` allows changes.
+  A signed-in session (admin login) can do everything.
 - **Optional address list.** With a fixed address, set
   `<RemoteAllow>203.0.113.5;</RemoteAllow>` and nobody else can connect.
 - **Guessing is banned.** An address that sends 5 wrong links within 10
@@ -143,12 +203,71 @@ How it is kept safe:
 - Only hashes of the secrets are stored in the data folder.
 - A remote session can never make links or turn remote viewing on or off,
   so a session cannot keep itself alive.
-- The local web UI has no login, so everybody who can use a browser on the
-  server can make a link there. On a server with several user accounts turn
-  the local page off (`<WebPort>0</WebPort>`) and use `banwarden link`.
+- Without an admin login the local web UI has no login, so everybody who can
+  use a browser on the server can make a link there. On a server with
+  several user accounts set up the admin login.
 
 The safest way stays a tunnel or VPN, which needs none of this:
 `ssh -L 7878:127.0.0.1:7878 your-server`.
+
+## Several machines: one server
+
+With several machines, make one of them the **server**. Every other machine
+connects out to it over one encrypted connection, so only the server opens a
+port. The web UI of the server then has a **Machines** section that lists all
+machines, and a switch at the top of the side bar shows the Overview, Bans,
+Activity, Whitelist, Rules and Log of any of them. It is off until you turn
+it on. On the server:
+
+```
+banwarden server invite
+```
+
+If the server is off it asks whether to turn it on (HTTPS on port 7880,
+`--yes` skips the question), then prints a command like this, which you run
+on the other machine:
+
+```
+sudo banwarden join https://203.0.113.5:7880 3q2-...xY.9f86d081884c7d65...
+```
+
+The same can be done in the **Machines** section of the local web UI: turn
+it on, create a join command, copy it. Open the port in the firewall of the
+server (Linux: `sudo ufw allow 7880/tcp`) and of your provider.
+
+- **Each machine decides what the server may do there**, with
+  `<ServerChanges>` in its own `config.xml`: `none` (only look), `ban` (the
+  default: add bans, nothing else) or `all` (also unban and change the
+  whitelist). The web UI of the server hides what a machine does not allow.
+- **Every machine keeps working on its own** when the server cannot be
+  reached. It connects again by itself (after 1 second, then waiting
+  longer, up to a minute); the server shows it as offline with its last
+  known state.
+- **The web UI of the server needs the admin login** (`banwarden admin
+  setup`, see above). `server on` and `server invite` offer to set it up.
+- **The join code works once and for 15 minutes.** It also holds the
+  SHA-256 of the public key of the server's certificate, so the machine
+  talks to this server only, and nobody can listen in between. The machine then gets a
+  long random token; the server stores only hashes of codes and tokens.
+- **Guessing is banned.** An address that sends 5 wrong codes or tokens
+  within 10 minutes is banned on the server.
+- The server port serves only the machine connections, never the web UI.
+- Turning the server on or off, making join commands and removing machines
+  need the local page or a signed-in session, and a fresh code of the app.
+- Bans are not shared between machines: the server shows them and sends the
+  commands you give.
+
+`banwarden server` shows whether the server is on and how many machines are
+online, `server list` lists them, `server remove <name>` removes one (it
+disconnects within a check and needs a new join command to come back),
+`server off` closes the port and keeps the list. On a machine,
+`banwarden leave` disconnects it from its server, and `banwarden status`
+shows the server it joined.
+
+The certificate of the server lasts 800 days. When fewer than 30 days are
+left it is renewed with the same key, so the machines stay connected. Only
+if `remote-cert.pem` is deleted or replaced does the server get a new key;
+the machines then refuse it, and you join them again with a new code.
 
 ## Commands
 
@@ -160,6 +279,10 @@ change something need `sudo`.
 | `banwarden.exe ui` | Opens the web UI in the browser |
 | `banwarden.exe remote` | Shows whether remote viewing is on. `remote on [port]` and `remote off` change it |
 | `banwarden.exe link` | Makes a one-time link for remote viewing. `link revoke` ends all links and sessions |
+| `banwarden.exe server` | Shows whether this computer is a server for other machines. `server on [port]`, `server off`, `server invite [address]`, `server list`, `server remove <name>` |
+| `banwarden.exe join <address> <code>` | Connects this machine to a server; the server prints the whole command |
+| `banwarden.exe leave` | Disconnects this machine from its server |
+| `banwarden.exe admin` | Shows the admin login of the web UI. `admin setup`, `admin password`, `admin reset-2fa`, `admin signout`, `admin remove` |
 | `banwarden.exe status` | Service state, data folder and all banned addresses |
 | `banwarden.exe scan [minutes]` | Shows what every rule finds in the logs. Changes nothing |
 | `banwarden.exe ban <ip>` | Bans an address permanently |
@@ -188,6 +311,17 @@ which folder is used.
 | `state.json` | Current bans and strike counts. Written by the service, do not edit while it runs |
 | `banwarden.log` | Every ban, unban and problem |
 | `requests.txt` | `ban` and `unban` commands waiting for the service. Removed when applied |
+| `admin.json` | The admin login: password hash, key of the authenticator app, hashes of the recovery codes |
+| `remote-cert.pem` | The self-made certificate of remote viewing and of the server port, with its private key |
+| `remote-sessions.json`, `remote-links.json` | Hashes of the session cookies and of the one-time links |
+| `machines.json` | On a server: the machines that joined, hashes of their tokens and of join codes. Written by the service |
+| `fleet-requests.txt` | On a server: join codes and removals of the command line, waiting for the service |
+| `server-link.json` | On a machine that joined a server: its address, the key pin of the server and its token. Keep it private: the token lets anybody connect as this machine |
+
+`admin.json`, `server-link.json`, `machines.json`, `remote-cert.pem`,
+`remote-sessions.json` and `remote-links.json` are readable by
+administrators only: root on Linux and macOS, Administrators and SYSTEM on
+Windows.
 
 The whitelist accepts wildcards (`192.168.*`), single addresses and ranges
 (`10.0.0.0/8`). Change it in the web UI, with `banwarden whitelist add`, or

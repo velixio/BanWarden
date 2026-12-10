@@ -27,6 +27,10 @@ var UnixConfigXML []byte
 // files therefore get the web UI too; <WebPort>0</WebPort> turns it off.
 const DefaultWebPort = 7878
 
+// DefaultServerChanges is used when config.xml has no <ServerChanges>: a
+// server that this machine joined may add bans, but not lift them.
+const DefaultServerChanges = "ban"
+
 // Defaults of the slow limit, used when config.xml does not set them, so
 // that config files written by older versions get the slow limit too.
 const (
@@ -69,6 +73,16 @@ type Config struct {
 	Banlist            []netip.Addr // permanent bans listed in config.xml
 	Tasks              []*Task
 	Warnings           []string // rules that were skipped, with the reason
+
+	// The central server: other machines connect out to this one (see
+	// fleet.go in package main). 0 = this machine is no server.
+	ServerPort int
+	// What a server that this machine joined may do here: "none" (only
+	// look), "ban" (add bans) or "all" (also unban and change the whitelist).
+	ServerChanges string
+	// DevMode lets a server's web UI work without the admin login, for
+	// development only. It has no effect once an admin login exists.
+	DevMode bool
 }
 
 type xmlConfig struct {
@@ -81,6 +95,9 @@ type xmlConfig struct {
 		RemotePort    string `xml:"RemotePort"`
 		RemoteAllow   string `xml:"RemoteAllow"`
 		RemoteChanges string `xml:"RemoteChanges"`
+		ServerPort    string `xml:"ServerPort"`
+		ServerChanges string `xml:"ServerChanges"`
+		DevMode       string `xml:"DevMode"`
 		WhiteList     string `xml:"WhiteList"`
 		Banlist       string `xml:"Banlist"`
 	} `xml:"Global"`
@@ -151,6 +168,24 @@ func ParseConfig(data []byte) (*Config, error) {
 		}
 		c.RemoteAllow = allow
 	}
+
+	c.ServerPort = atoiDefault(x.Global.ServerPort, 0)
+	if c.ServerPort < 0 || c.ServerPort > 65535 || (c.ServerPort != 0 && (c.ServerPort == c.WebPort || c.ServerPort == c.RemotePort)) {
+		c.Warnings = append(c.Warnings, "ServerPort must be a free port number that is not the WebPort or the RemotePort, the server is off")
+		c.ServerPort = 0
+	}
+	switch v := strings.ToLower(strings.TrimSpace(x.Global.ServerChanges)); v {
+	case "":
+		c.ServerChanges = DefaultServerChanges
+	case "none", "ban", "all":
+		c.ServerChanges = v
+	default:
+		// a typing mistake must not give the server more rights
+		c.Warnings = append(c.Warnings, "ServerChanges must be none, ban or all; the server can only look")
+		c.ServerChanges = "none"
+	}
+
+	c.DevMode = strings.EqualFold(strings.TrimSpace(x.Global.DevMode), "true")
 
 	var patterns []string
 	for _, p := range strings.Split(x.Global.WhiteList, ";") {

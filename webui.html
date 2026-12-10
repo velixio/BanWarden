@@ -72,6 +72,10 @@
   .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--side-muted); flex: none; }
   .live.ok .dot { background: #35c878; box-shadow: 0 0 0 3px rgba(53, 200, 120, .22); }
   .live.bad .dot { background: #ff6b6b; }
+  /* which machine the page shows, on a server with machines */
+  .switch { padding: 0 16px 12px; display: grid; gap: 4px; }
+  .switch label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--side-muted); font-weight: 600; }
+  .switch select { width: 100%; background: var(--side-hover); color: var(--side-strong); border-color: var(--side-line); font-weight: 600; }
 
   /* ---- main area */
   .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
@@ -79,6 +83,25 @@
   .top h1 { font-size: 19px; margin: 0; letter-spacing: -0.015em; font-weight: 650; }
   .top span { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .banner { margin: 0 20px 12px; padding: 8px 12px; border-radius: 8px; color: var(--bad); background: var(--bad-soft); flex: none; }
+  .banner.warn { color: var(--warn); background: var(--warn-soft); }
+  /* development mode: a server without login, on purpose. Never to be missed. */
+  .banner.dev { display: flex; align-items: center; gap: 10px; font-weight: 650; border: 1px solid var(--bad); }
+  .banner.dev svg { width: 18px; height: 18px; flex: none; }
+  /* the signed-in admin, at the foot of the side bar */
+  .account { display: flex; gap: 6px; margin-bottom: 4px; }
+  .account button { flex: 1; height: 26px; padding: 0 8px; font-size: 12px; background: var(--side-hover); border-color: var(--side-line); color: var(--side-strong); }
+  .account button:hover { border-color: var(--side-muted); }
+  /* the code that confirms a dangerous action */
+  dialog { border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--text); padding: 0; width: min(380px, calc(100vw - 32px));
+           box-shadow: 0 12px 40px rgba(16, 24, 39, .25); }
+  dialog::backdrop { background: rgba(8, 11, 17, .45); }
+  dialog form { display: grid; gap: 12px; padding: 20px 22px; }
+  dialog h2 { font-size: 16px; margin: 0; font-weight: 650; }
+  dialog p { margin: 0; color: var(--muted); }
+  dialog input[type=text] { width: 100%; height: 36px; font-family: var(--mono); font-size: 15px; letter-spacing: 0.08em; }
+  dialog .err { color: var(--bad); font-weight: 600; }
+  dialog .buttons { display: flex; justify-content: flex-end; gap: 8px; }
+  .top .where { align-self: center; flex: none; padding: 2px 10px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-weight: 650; font-size: 12px; }
   .view { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0 20px 14px; gap: 12px; }
   .view.flow { overflow: auto; display: block; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow);
@@ -138,6 +161,9 @@
   table.tight th:first-child, table.tight td:first-child { padding-left: 14px; }
   table.tight th:last-child, table.tight td:last-child { padding-right: 14px; }
   tbody tr:hover td { background: var(--hover); }
+  tbody tr.click { cursor: pointer; }
+  tbody tr.sel td { background: var(--accent-soft); }
+  td .sub { color: var(--faint); font-size: 12px; margin-left: 6px; }
   td.wrap { white-space: normal; }
   td.right, th.right { text-align: right; }
   td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
@@ -184,6 +210,11 @@
   code { font-family: var(--mono); font-size: 12px; background: var(--grid); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
   /* a remote session that can only look */
   .viewonly form, .viewonly .actions, .viewonly td button, .viewonly .chips button { display: none !important; }
+  /* a machine whose ServerChanges only allows bans: no unban, no whitelist changes */
+  .banonly [data-needs=all], .banonly #whiteForm, .banonly .chips button { display: none !important; }
+  /* a machine whose ServerChanges is none: like view only, but the Machines page keeps its buttons */
+  .nochange #form, .nochange #whiteForm, .nochange .actions, .nochange #temp button, .nochange #perma button, .nochange .chips button { display: none !important; }
+  .farside .localonly { display: none !important; }
   [hidden] { display: none !important; }
 
   @media (max-width: 1000px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .grid2, .grid2.even { grid-template-columns: 1fr; } .grid2.even { gap: 12px; } }
@@ -196,6 +227,8 @@
     nav .count { margin-left: 4px; }
     .sidefoot { margin: 0 0 0 auto; border: 0; padding: 0 10px; }
     .sidefoot .extra { display: none; }
+    .account { margin: 0; } .account #signOutAll { display: none; }
+    .switch { padding: 0 6px; flex: none; } .switch label { display: none; } .switch select { width: 150px; }
     .sidefoot { display: flex; align-items: center; gap: 10px; }
     .theme { margin: 0; } .theme button { padding: 0 8px; }
     .top { padding: 12px 12px 8px; } .view { padding: 0 12px 12px; } .banner { margin: 0 12px 10px; }
@@ -210,16 +243,25 @@
       <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 2.5 4 5.5v6c0 4.7 3.3 8.6 8 10 4.7-1.4 8-5.3 8-10v-6l-8-3Z" fill="#257de0"/><path d="m8.5 12 2.5 2.5 4.5-5" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
       <span>BanWarden</span>
     </div>
+    <div id="switcher" class="switch" hidden>
+      <label for="machineSel">Showing</label>
+      <select id="machineSel" aria-label="Machine to show"></select>
+    </div>
     <nav role="tablist" aria-label="Sections">
       <button role="tab" data-tab="overview" data-sub="What is happening on this computer right now" type="button"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="1.5" y="1.5" width="5.5" height="7" rx="1.2"/><rect x="9" y="1.5" width="5.5" height="4" rx="1.2"/><rect x="1.5" y="10.5" width="5.5" height="4" rx="1.2"/><rect x="9" y="7.5" width="5.5" height="7" rx="1.2"/></svg><span>Overview</span></button>
       <button role="tab" data-tab="bans" data-sub="Addresses that are blocked in the firewall" type="button"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="m3.8 3.8 8.4 8.4"/></svg><span>Bans</span><span id="tabBans" class="count"></span></button>
       <button role="tab" data-tab="activity" data-sub="Failed logins of the last 24 hours, since the service started" type="button"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 8h3l2-5 3 10 2-5h3"/></svg><span>Activity</span><span id="tabAttempts" class="count alert" hidden></span></button>
       <button role="tab" data-tab="whitelist" data-sub="Addresses that are never banned" type="button"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="m5.3 8.2 1.9 1.9 3.5-3.9"/></svg><span>Whitelist</span><span id="tabWhite" class="count"></span></button>
       <button role="tab" data-tab="rules" data-sub="What counts as an attack. Edit the rules in config.xml, it is reloaded when saved" type="button"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/><circle cx="5.5" cy="4" r="1.6" fill="var(--side)"/><circle cx="10.5" cy="8" r="1.6" fill="var(--side)"/><circle cx="6.5" cy="12" r="1.6" fill="var(--side)"/></svg><span>Rules</span><span id="tabRules" class="count"></span></button>
+      <button id="tabMachinesBtn" role="tab" data-tab="machines" data-sub="Other machines that connect to this one, all in one place" type="button"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2" width="12" height="4.5" rx="1.2"/><rect x="2" y="9.5" width="12" height="4.5" rx="1.2"/><path d="M4.8 4.25h.01M4.8 11.75h.01" stroke-width="2" stroke-linecap="round"/></svg><span>Machines</span><span id="tabMachines" class="count"></span></button>
       <button id="tabRemoteBtn" role="tab" data-tab="remote" data-sub="Open this page from another computer" type="button"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M2 8h12M8 2c2 1.7 2 10.3 0 12M8 2c-2 1.7-2 10.3 0 12"/></svg><span>Remote</span><span id="tabRemote" class="count"></span></button>
       <button role="tab" data-tab="log" data-sub="Everything BanWarden did, newest first" type="button"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3 3.500h10M3 6.500h10M3 9.500h7M3 12.500h5"/></svg><span>Log</span></button>
     </nav>
     <div class="sidefoot">
+      <div id="account" class="account" hidden>
+        <button id="signOut" type="button">Sign out</button>
+        <button id="signOutAll" type="button" title="End every signed-in session, on every computer">Everywhere</button>
+      </div>
       <div class="theme" role="group" aria-label="Colours">
         <button type="button" data-theme-set="light">Light</button>
         <button type="button" data-theme-set="dark">Dark</button>
@@ -227,12 +269,14 @@
       </div>
       <span id="state" class="live"><span class="dot"></span><span id="stateText">Connecting</span></span>
       <span id="viewOnly" class="extra" hidden>Remote session, view only</span>
+      <span id="serverLine" class="extra" hidden></span>
       <span id="meta" class="extra"></span>
     </div>
   </aside>
 
   <div class="main">
-    <div class="top"><h1 id="title">Overview</h1><span id="subtitle"></span></div>
+    <div class="top"><h1 id="title">Overview</h1><span id="where" class="where" hidden></span><span id="subtitle"></span></div>
+    <div id="devBanner" class="banner dev" role="alert" hidden><svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M10 1.8 19 17.5H1L10 1.8Zm-1 5.7v5h2v-5H9Zm0 6.5v2h2v-2H9Z"/></svg><span>Development mode: no login. Do not use on a real server.</span></div>
     <div id="banner" class="banner" hidden></div>
 
     <div class="view flow" data-panel="overview" role="tabpanel">
@@ -274,7 +318,7 @@
           <form id="form">
             <input id="ip" type="text" placeholder="IP address, for example 203.0.113.5" aria-label="IP address" autocomplete="off" spellcheck="false">
             <button class="primary" type="submit" data-action="ban">Ban permanently</button>
-            <button type="submit" data-action="unban">Unban</button>
+            <button type="submit" data-action="unban" data-needs="all">Unban</button>
           </form>
           <span class="spacer"></span>
           <input id="banFilter" type="text" placeholder="Find an address" aria-label="Find an address in the ban lists" autocomplete="off" spellcheck="false">
@@ -327,6 +371,14 @@
     </div>
 
     <div class="view flow" data-panel="remote" role="tabpanel" hidden>
+      <div id="managed" class="card" style="margin-bottom:12px" hidden>
+        <div class="bar"><h2>Managed by a server</h2><span class="spacer"></span><span id="managedTag" class="tag"></span></div>
+        <div class="pad notes">
+          <p id="managedText"></p>
+          <p id="managedMay"></p>
+          <p>Change what it may do with <code>&lt;ServerChanges&gt;</code> in config.xml: <code>none</code>, <code>ban</code> or <code>all</code>. To disconnect this machine, run <code>banwarden leave</code>.</p>
+        </div>
+      </div>
       <div class="card" style="margin-bottom:12px">
         <div class="bar" style="border-bottom:0">
           <span id="remoteTag" class="tag"></span>
@@ -341,8 +393,10 @@
         <div class="pad steps">
           <div><b>1</b><div>Address or name under which you reach this server<br>
             <input id="remoteHost" type="text" aria-label="Address or name of this server" autocomplete="off" spellcheck="false"></div></div>
-          <div><b>2</b><div>Make a link. It works once and must be opened within 15 minutes; you then stay signed in for 12 hours.<br>
+          <div id="remoteStepLink"><b>2</b><div>Make a link. It works once and must be opened within 15 minutes; you then stay signed in for 12 hours.<br>
             <button id="remoteMake" class="primary" type="button">Create link</button></div></div>
+          <div id="remoteStepLogin" hidden><b>2</b><div>Open this address in the browser of the other computer and sign in with the admin password and a code of your app:<br>
+            <code id="remoteAddr"></code></div></div>
           <div id="remoteResult" hidden><b>3</b><div>Open it in the browser of the other computer<br>
             <span class="linkrow"><input id="remoteLink" type="text" readonly aria-label="The link"><button id="remoteCopy" type="button">Copy</button></span>
             <p class="muted">The browser warns once about the certificate, because BanWarden made it itself. Choose "Advanced" and continue.
@@ -352,10 +406,51 @@
       <div class="card">
         <div class="bar"><h2>How it is kept safe</h2></div>
         <div class="pad notes">
-          <p>Remote viewing is a second door, separate from this local page. It is always HTTPS and has no password: a link with a long random secret opens a session, and an address that guesses links is banned.</p>
+          <p id="remoteSafeLink">Remote viewing is a second door, separate from this local page. It is always HTTPS and has no password: a link with a long random secret opens a session, and an address that guesses links is banned.</p>
+          <p id="remoteSafeLogin" hidden>Remote viewing is a second door, separate from this local page. It is always HTTPS and asks for the admin password and a code of your authenticator app. An address that tries wrong passwords or codes is banned.</p>
           <p id="remoteMode"></p>
           <p id="remotePortHint" hidden>The port must be open in the firewall of this server and of your provider: <code id="remotePortCmd"></code></p>
-          <p>This local page has no login. Everybody who can use a browser on this server can make a link here. If other people have accounts on this server, turn the local page off with <code>&lt;WebPort&gt;0&lt;/WebPort&gt;</code> in config.xml and make links with <code>banwarden link</code>.</p>
+          <p id="localNoLogin">This local page has no login. Everybody who can use a browser on this server can make a link here. If other people have accounts on this server, set up the admin login with <code>banwarden admin setup</code>, or turn the local page off with <code>&lt;WebPort&gt;0&lt;/WebPort&gt;</code> in config.xml and make links with <code>banwarden link</code>.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="view flow" data-panel="machines" role="tabpanel" hidden>
+      <div class="card localonly" style="margin-bottom:12px">
+        <div class="bar" style="border-bottom:0">
+          <span id="fleetTag" class="tag"></span>
+          <span id="fleetState"></span>
+          <span class="spacer"></span>
+          <button id="fleetToggle" type="button"></button>
+        </div>
+      </div>
+      <div id="fleetOff" class="card localonly" hidden>
+        <div class="bar"><h2>One page for all your machines</h2></div>
+        <div class="pad notes">
+          <p>Make this computer the server, and every other machine with BanWarden connects to it. This page then shows all of them: their bans, failed logins and logs, and you can ban an address on any of them from here.</p>
+          <p>Only the server opens a port. The other machines connect out to it over one encrypted connection, so they need no open port and no fixed address. Each machine decides itself what the server may do there (<code>&lt;ServerChanges&gt;</code> in its config.xml); by default the server may add bans, nothing else.</p>
+          <p>A machine that cannot reach the server keeps protecting itself as before.</p>
+        </div>
+      </div>
+      <div id="fleetOn" hidden>
+        <div class="card" style="margin-bottom:12px">
+          <div class="bar"><h2>Machines</h2><span id="cMachines" class="n"></span><span class="spacer"></span><span class="hint">click a row to show that machine</span></div>
+          <div class="scroll"><table id="machines" class="tight"></table></div>
+        </div>
+        <div class="card localonly" style="margin-bottom:12px">
+          <div class="bar"><h2>Add a machine</h2></div>
+          <div class="pad steps">
+            <div><b>1</b><div>Address or name under which the machine reaches this server<br>
+              <input id="fleetHost" type="text" aria-label="Address or name of this server" autocomplete="off" spellcheck="false"></div></div>
+            <div><b>2</b><div>Make a join command. It works once and must be used within 15 minutes.<br>
+              <button id="fleetMake" class="primary" type="button">Create join command</button></div></div>
+            <div id="fleetResult" hidden><b>3</b><div>Run it on the machine, as root with sudo (on Windows: <code>banwarden.exe join ...</code>)<br>
+              <span class="linkrow"><input id="fleetCmd" type="text" readonly aria-label="The join command"><button id="fleetCopy" type="button">Copy</button></span>
+              <p class="muted">The code holds the fingerprint of this server's certificate, so the machine talks to this server only and nobody can listen in between.</p></div></div>
+          </div>
+          <div class="pad notes" style="padding-top:0">
+            <p id="fleetPortHint" hidden>The port must be open in the firewall of this server and of your provider: <code id="fleetPortCmd"></code></p>
+          </div>
         </div>
       </div>
     </div>
@@ -372,10 +467,24 @@
   </div>
 </div>
 
+<dialog id="codeDialog" aria-labelledby="codeTitle">
+  <form id="codeForm">
+    <h2 id="codeTitle">Confirm with a code</h2>
+    <p>Enter the code your authenticator app shows now, or a recovery code. It confirms changes like this one for 5 minutes.</p>
+    <input id="codeInput" type="text" inputmode="numeric" autocomplete="one-time-code" spellcheck="false" maxlength="20" placeholder="6 digits" aria-label="Code">
+    <span id="codeErr" class="err" role="alert" hidden></span>
+    <div class="buttons"><button id="codeCancel" type="button">Cancel</button><button class="primary" type="submit">Confirm</button></div>
+  </form>
+</dialog>
+
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
 let busy = false, last = null, skew = 0; // skew: service clock minus this computer's clock
+// On a server: the id of the machine this page shows, "" = this server.
+// Kept for this browser tab only.
+let machine = "";
+try { machine = sessionStorage.getItem("machine") || ""; } catch (e) {}
 
 function el(tag, props, ...kids) {
   const n = document.createElement(tag);
@@ -401,11 +510,13 @@ function showTab(name) {
   for (const t of tabs) {
     const on = t.dataset.tab === name;
     t.setAttribute("aria-selected", on);
-    if (on) { $("title").textContent = t.children[1].textContent; $("subtitle").textContent = t.dataset.sub; }
+    if (on) { $("title").textContent = t.children[1].textContent; $("subtitle").textContent = subtitle(t.dataset.sub); }
   }
   for (const p of document.querySelectorAll("[data-panel]")) p.hidden = p.dataset.panel !== name;
   if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
 }
+// the subtitles speak of "this computer"; for another machine, its name
+const subtitle = text => last && last.machine ? text.replace("this computer", last.machine.name) : text;
 for (const t of tabs) t.onclick = () => showTab(t.dataset.tab);
 showTab(location.hash.slice(1));
 
@@ -453,23 +564,24 @@ function fill(table, heads, rows, emptyText) {
   table.append(el("tbody", null, ...rows.map(cells => el("tr", null, ...cells))));
 }
 
-function actionButton(label, aria, fn, danger) {
+function actionButton(label, aria, fn, danger, needsAll) {
   const b = el("button", { className: "tiny" + (danger ? " danger" : ""), textContent: label, type: "button" });
   b.setAttribute("aria-label", aria);
+  if (needsAll) b.dataset.needs = "all"; // hidden for a machine that only lets the server ban
   b.onclick = fn;
   return b;
 }
-const unbanCell = ip => el("td", { className: "right" }, actionButton("Unban", "Unban " + ip, () => send("unban", ip), true));
+const unbanCell = ip => el("td", { className: "right" }, actionButton("Unban", "Unban " + ip, () => send("unban", ip), true, true));
 
 // ---- rendering
 const stateText = { banned: "Banned", whitelisted: "Whitelisted", watching: "Not banned" };
 const stateTag = a => el("span", { className: "tag " + a.state, textContent: stateText[a.state] || a.state });
 function attemptActions(a, short) {
   const acts = el("span", { className: "actions" });
-  if (a.state === "banned") acts.append(actionButton("Unban", "Unban " + a.ip, () => send("unban", a.ip), true));
+  if (a.state === "banned") acts.append(actionButton("Unban", "Unban " + a.ip, () => send("unban", a.ip), true, true));
   if (a.state === "watching") {
     acts.append(actionButton("Ban", "Ban " + a.ip, () => send("ban", a.ip), true));
-    if (!short) acts.append(actionButton("Whitelist", "Whitelist " + a.ip, () => changeWhitelist("add", a.ip)));
+    if (!short) acts.append(actionButton("Whitelist", "Whitelist " + a.ip, () => changeWhitelist("add", a.ip), false, true));
   }
   return el("td", { className: "right" }, acts);
 }
@@ -557,10 +669,22 @@ function renderOverview(d) {
   }) : [el("div", { className: "empty", textContent: "Nothing logged yet." })]));
 }
 
+const mayText = { none: "The server can only look at this machine.", ban: "The server may add bans on this machine, nothing else.",
+                  all: "The server may ban, unban and change the whitelist of this machine." };
+
 function renderRemote(d) {
-  const r = d.remote, on = r.port > 0;
-  $("tabRemoteBtn").hidden = r.session; // nothing to do here from far away
-  if (r.session && !$("tabRemoteBtn").parentNode.querySelector("[aria-selected=true]:not([hidden])")) showTab("overview");
+  const r = d.remote, on = r.port > 0, host = $("remoteHost");
+  // nothing to do here from far away, and nothing about another machine
+  $("tabRemoteBtn").hidden = r.session || !!d.machine;
+  const link = d.serverLink;
+  $("managed").hidden = !link;
+  if (link) {
+    $("managedTag").className = "tag " + (link.connected ? "on" : "problem");
+    $("managedTag").textContent = link.connected ? "Connected" : "Not connected";
+    $("managedText").textContent = "This machine is connected to the BanWarden server " + hostOf(link.url) + " as “" + link.name + "”. The server shows its bans, failed logins and log"
+      + (link.connected ? "." : "; right now it cannot be reached, and this machine keeps working on its own.");
+    $("managedMay").textContent = mayText[link.changes] || mayText.none;
+  }
   $("tabRemote").textContent = on ? "on" : "";
   $("remoteTag").className = "tag " + (on ? "on" : "");
   $("remoteTag").textContent = on ? "On" : "Off";
@@ -571,22 +695,33 @@ function renderRemote(d) {
     say(on ? "Remote viewing is off. All links and sessions are ended." : "Remote viewing is on. Now create a link.", "good");
     if (on) $("remoteResult").hidden = true;
   });
-  $("remoteRevoke").hidden = !on;
+  const login = d.auth.required; // with the admin login there are no links: the remote port asks for it
+  $("remoteRevoke").hidden = !on || login;
   $("remoteOn").hidden = !on;
-  const host = $("remoteHost");
+  $("remoteStepLink").hidden = login;
+  $("remoteStepLogin").hidden = !login;
+  $("remoteSafeLink").hidden = login;
+  $("remoteSafeLogin").hidden = !login;
+  $("localNoLogin").hidden = login;
   if (on && !host.value && document.activeElement !== host) {
     let saved = "";
     try { saved = localStorage.getItem("remoteHost") || ""; } catch (e) {}
     host.value = saved || r.host || "";
   }
-  $("remoteMode").textContent = (r.changes ? "A remote session can ban, unban and change the whitelist"
-    : "A remote session can only look, it cannot ban, unban or change the whitelist") + " (RemoteChanges in config.xml). "
+  if (login) {
+    const h = host.value.trim().replace(/^https?:\/\//, "").replace(/[\/\s].*$/, "") || r.host || "this-server";
+    $("remoteAddr").textContent = "https://" + (h.includes(":") && !h.startsWith("[") ? "[" + h + "]" : h) + ":" + r.port + "/";
+  }
+  $("remoteMode").textContent = (login ? "A signed-in session can do everything this page can do, except turning remote viewing on or off. "
+    : (r.changes ? "A remote session can ban, unban and change the whitelist"
+      : "A remote session can only look, it cannot ban, unban or change the whitelist") + " (RemoteChanges in config.xml). ")
     + (r.allow && r.allow.length ? "Only these addresses can connect: " + r.allow.join(", ") + " (RemoteAllow in config.xml)."
       : "Every address can try to connect; with a fixed address of your own, limit that with RemoteAllow in config.xml.");
   $("remotePortHint").hidden = !r.openPort;
   $("remotePortCmd").textContent = r.openPort || "";
 }
 
+$("remoteHost").oninput = () => { if (last) renderRemote(last); };
 $("remoteRevoke").onclick = () => post("/api/remote", { action: "revoke" }, () => {
   say("All links and remote sessions are ended.", "good");
   $("remoteResult").hidden = true;
@@ -661,11 +796,136 @@ function renderAttempts(d) {
   tick();
 }
 
+const hostOf = url => url.replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+
+// ---- machines that joined this server
+function selectMachine(id) {
+  if (id === machine) return;
+  machine = id;
+  try { if (id) sessionStorage.setItem("machine", id); else sessionStorage.removeItem("machine"); } catch (e) {}
+  $("machineSel").value = id;
+  reconnect();
+}
+
+function renderFleet(d) {
+  const f = d.fleet, on = !!f, session = d.remote.session && !d.auth.admin; // signed in: the admin, also from far away
+  const machines = on ? f.machines : [];
+  const online = machines.filter(m => m.online).length;
+  // remote sessions see the list when there is one, but cannot turn anything on
+  $("tabMachinesBtn").hidden = session && !on;
+  $("tabMachines").textContent = on ? online + "/" + machines.length : "";
+  $("tabMachines").title = on ? online + " of " + machines.length + " machines online" : "";
+  $("fleetTag").className = "tag " + (on ? "on" : "");
+  $("fleetTag").textContent = on ? "On" : "Off";
+  $("fleetState").textContent = on ? "This computer is the server. Machines connect to it over HTTPS on port " + f.port + "."
+                                   : "This computer is no server.";
+  $("fleetToggle").textContent = on ? "Turn off" : "Turn on";
+  $("fleetToggle").className = on ? "" : "primary";
+  $("fleetToggle").onclick = () => post("/api/fleet", { action: on ? "off" : "on" }, () => {
+    say(on ? "The server is off. The machines stay in the list and connect again when it is on." : "The server is on. Now add a machine.", "good");
+    if (on) { $("fleetResult").hidden = true; selectMachine(""); }
+  });
+  $("fleetOff").hidden = on;
+  $("fleetOn").hidden = !on;
+
+  // the switcher at the top of the side bar
+  $("switcher").hidden = !machines.length;
+  const sel = $("machineSel");
+  if (document.activeElement !== sel) {
+    sel.replaceChildren(el("option", { value: "", textContent: "This server" }),
+      ...machines.map(m => el("option", { value: m.id, textContent: m.name + (m.online ? "" : " (offline)") })));
+    sel.value = machines.some(m => m.id === machine) ? machine : "";
+  }
+  if (!on) return;
+
+  const host = $("fleetHost");
+  if (!host.value && document.activeElement !== host) {
+    let saved = "";
+    try { saved = localStorage.getItem("serverHost") || localStorage.getItem("remoteHost") || ""; } catch (e) {}
+    host.value = saved || f.host || "";
+  }
+  $("fleetPortHint").hidden = !f.openPort;
+  $("fleetPortCmd").textContent = f.openPort || "";
+
+  $("cMachines").textContent = online + " of " + machines.length + " online";
+  const num = (m, n) => el("td", { className: "num", textContent: m.known ? n : "–" });
+  const row = (m, self) => {
+    const state = el("td", null, el("span", { className: "tag " + (m.online ? "on" : ""), textContent: m.online ? "Online" : "Offline" }));
+    if (!m.online && m.lastSeen) {
+      const seen = el("span", { className: "sub" });
+      seen.dataset.ago = m.lastSeen;
+      state.append(el("span", { className: "sub", textContent: "last seen" }), seen);
+    } else if (!m.online) {
+      state.append(el("span", { className: "sub", textContent: "never connected" }));
+    }
+    const name = el("td", null, el("b", { textContent: m.name }));
+    if (!self && m.changes) name.title = mayText[m.changes] || "";
+    const act = el("td", { className: "right" });
+    if (!self) {
+      const b = actionButton("Remove", "Remove " + m.name, ev => {
+        ev.stopPropagation();
+        if (!confirm("Remove " + m.name + "? It disconnects now and needs a new join command to come back.")) return;
+        post("/api/fleet", { action: "remove", id: m.id }, () => {
+          say("Removed " + m.name + ". To stop it from trying again, run \"banwarden leave\" on it.", "good");
+          if (machine === m.id) selectMachine("");
+        });
+      }, true);
+      b.classList.add("localonly");
+      act.append(b);
+    }
+    const tr = el("tr", { className: "click" + ((self ? "" : m.id) === machine ? " sel" : "") },
+      name, state,
+      el("td", { textContent: ({ windows: "Windows", linux: "Linux", darwin: "macOS" }[m.system] || m.system || "") }),
+      el("td", { className: "muted", textContent: m.version || "" }),
+      num(m, m.blocked), num(m, m.attemptsLastHour), num(m, m.watching), act);
+    tr.onclick = () => { selectMachine(self ? "" : m.id); showTab("overview"); };
+    return tr;
+  };
+  const table = $("machines");
+  table.replaceChildren(el("thead", null, el("tr", null, ...["Name", "State", "System", "Version", "#Blocked", "#Failed logins, last hour", "#Trying, not banned", ">"].map(h =>
+    el("th", { textContent: h.replace(/^[>#]/, ""), className: h.startsWith(">") ? "right" : h.startsWith("#") ? "num" : "" })))));
+  table.append(el("tbody", null, row(f.self, true), ...machines.map(m => row(m, false))));
+  if (!machines.length) table.lastChild.append(el("tr", null, el("td", { className: "empty", colSpan: 8, textContent: "No machines yet. Create a join command below and run it on the machine." })));
+  tick();
+}
+
+$("machineSel").onchange = () => selectMachine($("machineSel").value);
+$("fleetMake").onclick = async () => {
+  const host = $("fleetHost").value.trim().replace(/^https?:\/\//, "").replace(/[\/\s].*$/, "");
+  if (!host) { say("Enter the address or name of this server first.", "err"); $("fleetHost").focus(); return; }
+  try { localStorage.setItem("serverHost", host); } catch (e) {}
+  const d = await post("/api/fleet", { action: "invite" }, () => {});
+  if (!d) return;
+  const name = host.includes(":") && !host.startsWith("[") ? "[" + host + "]" : host; // IPv6
+  $("fleetCmd").value = "banwarden join https://" + name + ":" + d.port + " " + d.code;
+  $("fleetResult").hidden = false;
+  $("fleetCmd").select();
+  say("Join command created. It works once, within 15 minutes.", "good");
+};
+$("fleetCopy").onclick = async () => {
+  try { await navigator.clipboard.writeText($("fleetCmd").value); say("Join command copied.", "good"); }
+  catch (e) { $("fleetCmd").select(); say("Select the command and copy it by hand.", "err"); }
+};
+
 function render(d) {
   last = d;
   skew = new Date(d.now) - Date.now();
+  const other = d.machine; // the status of another machine, shown on this server
+  const changes = other ? other.changes : "all";
   document.body.classList.toggle("viewonly", !!d.viewOnly);
+  document.body.classList.toggle("nochange", !!other && changes !== "ban" && changes !== "all");
+  document.body.classList.toggle("banonly", !!other && changes === "ban");
+  document.body.classList.toggle("farside", !!d.remote.session && !d.auth.admin);
+  $("devBanner").hidden = !d.auth.devMode;
+  $("account").hidden = !d.auth.admin;
+  const shown = tabs.find(t => t.getAttribute("aria-selected") === "true");
+  if (shown) $("subtitle").textContent = subtitle(shown.dataset.sub);
+  $("where").hidden = !other;
+  $("where").textContent = other ? other.name : "";
   $("viewOnly").hidden = !d.viewOnly;
+  const link = d.serverLink;
+  $("serverLine").hidden = !link;
+  $("serverLine").textContent = link ? "Server: " + hostOf(link.url) + " · " + (link.connected ? "connected" : "not connected") : "";
   $("meta").textContent = "Version " + d.version + " · " + ({ windows: "Windows", linux: "Linux", darwin: "macOS" }[d.system] || d.system);
   $("tabBans").textContent = d.temp.length + d.perma.length;
   $("tabWhite").textContent = d.whitelist.length;
@@ -676,10 +936,20 @@ function render(d) {
   $("tabAttempts").title = watching + " address(es) with failed attempts that are not banned";
 
   const banner = $("banner");
-  banner.hidden = !d.configError;
-  banner.textContent = d.configError ? "config.xml has a problem, the previous rules stay in use: " + d.configError : "";
+  banner.hidden = !d.configError && !(other && !other.online);
+  banner.classList.toggle("warn", !d.configError);
+  if (d.configError) {
+    banner.textContent = (other ? other.name + ": " : "") + "config.xml has a problem, the previous rules stay in use: " + d.configError;
+  } else if (other && !other.online) {
+    const seen = el("span");
+    if (other.lastSeen) seen.dataset.ago = other.lastSeen;
+    banner.replaceChildren(other.name + " is offline, last seen ", other.lastSeen ? seen : "never", "; this is its last known state.");
+  }
 
   renderRemote(d);
+  renderFleet(d);
+  // a section that is hidden now (Remote for another machine) is left
+  if (tabs.some(t => t.hidden && t.getAttribute("aria-selected") === "true")) showTab("overview");
   renderOverview(d);
   renderBans(d);
   renderAttempts(d);
@@ -712,21 +982,45 @@ $("typeFilter").onchange = $("stateFilter").onchange = $("actFilter").oninput = 
 $("banFilter").oninput = () => { if (last) renderBans(last); };
 
 // ---- live connection: the service sends the status when something changes
-let retry = 500;
+let retry = 500, ws = null, retryTimer = 0;
+const forMachine = () => machine ? "?machine=" + encodeURIComponent(machine) : "";
 function connect() {
-  const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/api/live");
-  ws.onopen = () => {
+  const sock = ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/api/live" + forMachine());
+  sock.onopen = () => {
     retry = 500;
     $("state").className = "live ok";
     $("stateText").textContent = "Live";
   };
-  ws.onmessage = ev => render(JSON.parse(ev.data));
-  ws.onclose = () => {
+  sock.onmessage = ev => { if (sock === ws) render(JSON.parse(ev.data)); };
+  sock.onclose = async () => {
+    if (sock !== ws) return; // replaced by reconnect()
     $("state").className = "live bad";
     $("stateText").textContent = "Service not reachable";
-    setTimeout(connect, retry);
+    // signed out, the session too old, or a new admin login: the page
+    // loads again and shows the sign-in (or the locked page)
+    try {
+      const r = await fetch("/api/status");
+      if (r.status === 401 || r.status === 403) { location.reload(); return; }
+    } catch (e) {}
+    if (machine) {
+      // the machine may have been removed, or the server turned off
+      try {
+        const r = await fetch("/api/status" + forMachine());
+        if (r.status === 404) { say("That machine is no longer in the list. Showing this server.", "err"); selectMachine(""); return; }
+      } catch (e) {}
+    }
+    retryTimer = setTimeout(connect, retry);
     retry = Math.min(retry * 2, 5000);
   };
+}
+// reconnect shows another machine at once
+function reconnect() {
+  clearTimeout(retryTimer);
+  const old = ws;
+  ws = null;
+  if (old) old.close();
+  retry = 500;
+  connect();
 }
 connect();
 
@@ -740,16 +1034,27 @@ function say(text, kind) {
 async function post(path, body, done) {
   if (busy) return;
   busy = true;
+  // bans and whitelist changes go to the machine that is shown
+  if (/^\/api\/(ban|unban|whitelist)$/.test(path)) path += forMachine();
   try {
-    const r = await fetch(path, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-BanWarden": "1" },
-      body: JSON.stringify(body),
-    });
-    const d = await r.json();
-    if (!r.ok) { say(d.error || "Request failed.", "err"); return; }
-    done();
-    return d;
+    for (;;) {
+      const r = await fetch(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-BanWarden": "1" },
+        body: JSON.stringify(body),
+      });
+      const d = await r.json();
+      if (r.status === 401 && d.login) { location.reload(); return; } // the session ended
+      // a dangerous action wants a fresh code: ask, then do it again
+      if (r.status === 403 && d.needCode) {
+        if (await askCode()) continue;
+        say("Nothing was changed.", "");
+        return;
+      }
+      if (!r.ok) { say(d.error || "Request failed.", "err"); return; }
+      done();
+      return d;
+    }
   } catch (e) {
     say("The service did not answer.", "err");
   } finally {
@@ -757,17 +1062,65 @@ async function post(path, body, done) {
   }
 }
 
+// askCode shows the code dialog until a right code is entered (true) or
+// the dialog is cancelled (false).
+function askCode() {
+  const dlg = $("codeDialog"), input = $("codeInput"), err = $("codeErr");
+  input.value = "";
+  err.hidden = true;
+  return new Promise(resolve => {
+    let sending = false;
+    const finish = ok => { $("codeForm").onsubmit = null; $("codeCancel").onclick = null; dlg.onclose = null; if (dlg.open) dlg.close(); resolve(ok); };
+    $("codeCancel").onclick = () => finish(false);
+    dlg.onclose = () => finish(false); // Escape
+    $("codeForm").onsubmit = async ev => {
+      ev.preventDefault();
+      const code = input.value.trim();
+      if (!code || sending) return;
+      sending = true;
+      try {
+        const r = await fetch("/api/verify", { method: "POST", headers: { "Content-Type": "application/json", "X-BanWarden": "1" }, body: JSON.stringify({ code }) });
+        const d = await r.json();
+        if (r.ok) { finish(true); return; }
+        if (r.status === 401) { location.reload(); return; }
+        err.textContent = d.error || "Wrong code.";
+        err.hidden = false;
+        input.value = "";
+        input.focus();
+      } catch (e) {
+        err.textContent = "The service did not answer.";
+        err.hidden = false;
+      } finally {
+        sending = false;
+      }
+    };
+    dlg.showModal();
+    input.focus();
+  });
+}
+
+$("signOut").onclick = async () => {
+  try { await fetch("/api/logout", { method: "POST", headers: { "X-BanWarden": "1" } }); } catch (e) {}
+  location.reload();
+};
+$("signOutAll").onclick = () => {
+  if (!confirm("Sign out everywhere? Every signed-in browser, this one too, has to sign in again.")) return;
+  post("/api/logout-all", {}, () => location.reload());
+};
+
 function send(action, ip) {
   post("/api/" + action, { ip }, () => {
-    say((action === "ban" ? "Banned " : "Unbanned ") + ip + ". The firewall is updated within a few seconds.", "good");
+    const on = last && last.machine ? " on " + last.machine.name : "";
+    say((action === "ban" ? "Banned " : "Unbanned ") + ip + on + ". The firewall is updated within a few seconds.", "good");
     $("ip").value = "";
   });
 }
 
 function changeWhitelist(action, entry) {
   post("/api/whitelist", { action, entry }, () => {
-    say(action === "add" ? "Added " + entry + " to the whitelist. It is never banned, and an existing ban is lifted."
-                         : "Removed " + entry + " from the whitelist.", "good");
+    const on = last && last.machine ? " of " + last.machine.name : "";
+    say(action === "add" ? "Added " + entry + " to the whitelist" + on + ". It is never banned, and an existing ban is lifted."
+                         : "Removed " + entry + " from the whitelist" + on + ".", "good");
     if (action === "add") $("whiteEntry").value = "";
   });
 }

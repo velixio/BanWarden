@@ -195,7 +195,8 @@ func elevate(retry bool) (code int, handled bool) {
 		return 0, false
 	}
 	cmd := strings.ToLower(os.Args[1])
-	if !retry && !adminCommands[cmd] {
+	interactive := interactiveAdmin()
+	if !retry && !adminCommands[cmd] && !interactive {
 		return 0, false
 	}
 	fail := func(err error) (int, bool) {
@@ -210,6 +211,25 @@ func elevate(retry bool) (code int, handled bool) {
 		fmt.Fprintln(os.Stderr, "Could not ask for Administrator rights:", err)
 		fmt.Fprintln(os.Stderr, accessHint)
 		return 1, true
+	}
+
+	if interactive {
+		// "admin setup" and the like ask for a password: the hidden copy
+		// below could not ask anybody. They get a visible Administrator
+		// window of their own (a new console), and this terminal waits for
+		// it. That window stays open at the end until Enter is pressed
+		// (keepWindowOpen), so its output can be read.
+		fmt.Println("Asking for Administrator permission. The questions appear in the new window.")
+		code, err := runElevated(os.Args[1:], windows.SW_SHOWNORMAL, true)
+		if err != nil {
+			return fail(err)
+		}
+		if code == 0 {
+			fmt.Println("Done in the Administrator window.")
+		} else {
+			fmt.Println("The Administrator window ended with an error; nothing may have been changed.")
+		}
+		return code, true
 	}
 
 	if cmd == "run" {
@@ -239,6 +259,21 @@ func elevate(retry bool) (code int, handled bool) {
 		fmt.Fprintln(os.Stderr, "The Administrator copy could not report back.", accessHint)
 	}
 	return code, true
+}
+
+// interactiveAdmin reports whether the command is an admin command that
+// asks questions (admin.go).
+func interactiveAdmin() bool {
+	return len(os.Args) > 2 && strings.EqualFold(os.Args[1], "admin") && adminInteractive[strings.ToLower(os.Args[2])]
+}
+
+// keepWindowOpen keeps the own window of an elevated admin command open
+// until Enter is pressed. Without it the window would close with the
+// recovery codes or an error still unread.
+func keepWindowOpen() {
+	if interactiveAdmin() && ownConsole() {
+		pause()
+	}
 }
 
 // redirectOutput sends everything this process prints to the file that

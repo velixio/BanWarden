@@ -9,9 +9,17 @@ import (
 	"time"
 
 	"banwarden/core"
+
+	"golang.org/x/sys/unix"
 )
 
 // Linux: logs from the systemd journal, bans in nftables, service in systemd.
+
+// the requests that read and set the terminal mode (term_unix.go)
+const (
+	ioctlGetTermios = unix.TCGETS
+	ioctlSetTermios = unix.TCSETS
+)
 
 const (
 	dataDirPath = "/var/lib/banwarden"

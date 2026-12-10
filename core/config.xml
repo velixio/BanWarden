@@ -25,6 +25,16 @@
 		<RemotePort>0</RemotePort>
 		<RemoteAllow></RemoteAllow>
 		<RemoteChanges>false</RemoteChanges>
+		<!-- central server: other machines connect out to this one over HTTPS, and its web UI shows them all. 0 = off.
+		     Turn it on with "banwarden server on", then add a machine with "banwarden server invite". -->
+		<ServerPort>0</ServerPort>
+		<!-- what a server that this machine joined (banwarden join) may do here: none = only look,
+		     ban = also add bans, all = also unban and change the whitelist. -->
+		<ServerChanges>ban</ServerChanges>
+		<!-- development only: true lets the web UI of a server work without the admin login
+		     ("banwarden admin setup") and shows a warning on the page. Never on a real server.
+		     It has no effect once an admin login exists. -->
+		<DevMode>false</DevMode>
 
 		<!-- this is the whitelist. ips matching this pattern will never get banned, not temporarily and not permanently-->
 		<WhiteList>192.168.*;10.0.0.*;127.0.0.1;</WhiteList>

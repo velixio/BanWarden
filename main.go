@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"net/http"
 	"net/netip"
 	"os"
 	"os/signal"
@@ -30,6 +31,9 @@ import (
 //	readEvents, explainLogError, scanNote  the log source
 //	firewall (sync), removeAllRules        the firewall
 //	openBrowser                            for the web UI (webui.go)
+//	keepWindowOpen                         the own window of an elevated "admin" command (Windows)
+//	readPassword (term_*.go)               a line from the terminal without echo
+//	restrictFile (secretfile_*.go)         a file only administrators can read
 
 const (
 	version = "1.0.0"
@@ -62,6 +66,18 @@ func usage() string {
                     computers; change it with: remote on [port], remote off
   NAME link         make a link that opens the web UI from another computer
                     (works once, 15 minutes); end all with: link revoke
+  NAME server       show whether this computer is a server that other
+                    machines connect to; change it with: server on [port],
+                    server off. Add a machine: server invite [address].
+                    server list, server remove <name>
+  NAME join <address> <code>
+                    connect this machine to a server (the server prints
+                    the whole command with: server invite)
+  NAME leave        disconnect this machine from its server
+  NAME admin        show the admin login of the web UI (a password and a code
+                    of an authenticator app). Set it up with: admin setup.
+                    admin password, admin reset-2fa, admin signout,
+                    admin remove
 
 ` + platformUsage
 	return strings.ReplaceAll(text, "NAME", exeName)
@@ -115,6 +131,14 @@ func main() {
 		err = remoteCommand(os.Args[2:])
 	case "link":
 		err = linkCommand(os.Args[2:])
+	case "server":
+		err = serverCommand(os.Args[2:])
+	case "join":
+		err = joinCommand(os.Args[2:])
+	case "leave":
+		err = leaveCommand()
+	case "admin":
+		err = adminCommand(os.Args[2:])
 	case "version", "-v", "--version":
 		fmt.Println(version)
 	default:
@@ -130,8 +154,10 @@ func main() {
 		if isAccessDenied(err) {
 			fmt.Fprintln(os.Stderr, accessHint)
 		}
+		keepWindowOpen()
 		os.Exit(1)
 	}
+	keepWindowOpen()
 }
 
 // ---------------------------------------------------------------- app
@@ -155,7 +181,13 @@ type app struct {
 	hub      *hub        // tells the open web UI pages that something changed
 
 	remote    *remoteServer // remote viewing, nil when off
+	auth      *remoteAuth   // sessions and the admin login of both web UIs (auth.go)
 	remoteKey string        // the remote settings it was started with
+
+	fleet      *fleet       // machines that joined this server (fleet.go)
+	server     *http.Server // the port they connect to, nil when off
+	serverPort int          // the port it was started with
+	agent      *agentLink   // the connection to a server this machine joined (agent.go)
 
 	logMu sync.Mutex
 	wake  chan struct{} // the web UI asks for a check right now
@@ -179,6 +211,10 @@ func newApp(interactive bool) (*app, error) {
 	if dirErr != nil {
 		a.logf("data folder: %v", dirErr)
 	}
+	secretLog = a.logf
+	a.auth = loadRemoteAuth(dir)
+	a.fleet = newFleet(dir, a.logf, a.hub, a.wakeUp)
+	a.agent = &agentLink{dir: dir, logf: a.logf, hub: a.hub, wake: a.wakeUp, attempts: a.attempts}
 	if err := ensureConfig(a.path("config.xml")); err != nil {
 		a.logf("cannot create config.xml: %v", err)
 		return nil, err
@@ -225,6 +261,16 @@ func (a *app) loadConfig() error {
 		}
 	}
 	a.logf("config loaded: %d active rules, check every %d s", active, cfg.CheckInterval)
+	switch {
+	case accountExists(a.dir):
+		if cfg.DevMode {
+			a.logf("<DevMode> is on, but the admin login exists, so the web UI still asks for it")
+		}
+	case cfg.DevMode:
+		a.logf("Development mode: no login. Do not use on a real server.")
+	case cfg.ServerPort != 0:
+		a.logf("the web UI is locked: a server needs an admin login. Set it up with: %s admin setup", exeName)
+	}
 	return nil
 }
 
@@ -254,10 +300,13 @@ func (a *app) loop(ctx context.Context) {
 	a.logf("BanWarden %s started, data folder %s, %d address(es) on the ban list", version, a.dir, len(a.eng.BanList()))
 	a.startWeb(ctx)
 	a.syncRemote(ctx)
+	a.syncServer(ctx)
 	for {
 		a.safeCycle()
 		select {
 		case <-ctx.Done():
+			a.agent.stop()
+			a.fleet.closeAll()
 			a.eng.SaveState(a.path("state.json"))
 			a.logf("BanWarden stopped, firewall rules stay active")
 			return
@@ -296,10 +345,14 @@ func (a *app) runCycle(now time.Time) {
 		} else {
 			a.eng.ImportConfigBans(a.cfg.Banlist, now)
 			a.syncRemote(a.stop)
+			a.syncServer(a.stop)
 		}
 	}
 
 	a.processRequests(now)
+	a.fleet.applyRequests(now)
+	a.fleet.tick(now)
+	a.agent.sync(a.stop)
 
 	// how far back each log has to be read
 	spans := core.LogSpans(a.cfg.Tasks, a.cfg.CheckInterval, a.lastSeen, a.started, now)
@@ -459,6 +512,16 @@ func queueRequest(args []string) error {
 func showStatus() error {
 	fmt.Println("Service:    ", serviceState())
 	fmt.Println("Data folder:", dataDir())
+	if l, err := readServerLink(dataDir()); err == nil {
+		changes := core.DefaultServerChanges
+		if cfg, err := core.LoadConfig(filepath.Join(dataDir(), "config.xml")); err == nil {
+			changes = cfg.ServerChanges
+		}
+		fmt.Printf("Server:      joined %s as %q (ServerChanges: %s). Leave it with: %s leave\n", l.URL, l.Name, changes, exeName)
+	}
+	if cfg, err := core.LoadConfig(filepath.Join(dataDir(), "config.xml")); err == nil && cfg.ServerPort != 0 {
+		fmt.Printf("Server:      this computer is a server on port %d. Show the machines with: %s server list\n", cfg.ServerPort, exeName)
+	}
 
 	eng := core.NewEngine(nil, nil)
 	if err := eng.LoadState(filepath.Join(dataDir(), "state.json")); err != nil {
