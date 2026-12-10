@@ -47,6 +47,10 @@ func TestAttemptLog(t *testing.T) {
 	if s := l.since("BlockRDPBrutersBySecurity4625", now.Add(-time.Hour)); len(s) != 1 || len(s[a]) != 2 {
 		t.Fatalf("since: %v", s)
 	}
+	// the minute before 12:00: 2 Remote Desktop (three rules saw them, counted once), 1 SSH, 1 other
+	if tl := l.timeline(now, 60); len(tl) != 60 || tl[58] != 4 || tl[59] != 0 || tl[0] != 0 {
+		t.Fatalf("timeline: %v", tl)
+	}
 	var none *attemptLog
 	if len(none.since("x", now)) != 0 {
 		t.Fatal("nil log")

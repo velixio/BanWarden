@@ -104,6 +104,7 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 type webBan struct {
 	IP     string    `json:"ip"`
 	Rule   string    `json:"rule,omitempty"`
+	Type   string    `json:"type,omitempty"` // what the rule protects, for example "Remote Desktop"
 	Until  time.Time `json:"until,omitzero"`
 	Since  time.Time `json:"since,omitzero"`
 	Reason string    `json:"reason,omitempty"`
@@ -136,6 +137,7 @@ type webStatus struct {
 	Rules         []webRule      `json:"rules"`
 	Log           []string       `json:"log"`
 	Attempts      []attemptGroup `json:"attempts"`
+	Timeline      []int          `json:"timeline"` // attempts per minute, last hour, oldest first
 }
 
 // buildStatus collects everything the page shows.
@@ -161,12 +163,16 @@ func (ui *webUI) buildStatus(now time.Time) webStatus {
 		for _, ip := range sortedKeys(eng.State.Temp) {
 			b := eng.State.Temp[ip]
 			if b.Until.After(now) {
-				st.Temp = append(st.Temp, webBan{IP: ip.String(), Rule: b.Rule, Until: b.Until})
+				st.Temp = append(st.Temp, webBan{IP: ip.String(), Rule: b.Rule, Type: attemptType(b.Rule), Until: b.Until})
 			}
 		}
 		for _, ip := range sortedKeys(eng.State.Perma) {
 			b := eng.State.Perma[ip]
-			st.Perma = append(st.Perma, webBan{IP: ip.String(), Since: b.Since, Reason: b.Reason})
+			wb := webBan{IP: ip.String(), Since: b.Since, Reason: b.Reason}
+			if b.Reason != "manual" && b.Reason != "config.xml" {
+				wb.Type = attemptType(b.Reason) // the reason is the name of the rule
+			}
+			st.Perma = append(st.Perma, wb)
 		}
 	}
 
@@ -178,6 +184,7 @@ func (ui *webUI) buildStatus(now time.Time) webStatus {
 		}
 	}
 
+	st.Timeline = ui.attempts.timeline(now, 60)
 	st.Attempts = ui.attempts.groups(now, 500)
 	for i := range st.Attempts {
 		g := &st.Attempts[i]

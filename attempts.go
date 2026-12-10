@@ -96,6 +96,39 @@ func (l *attemptLog) since(rule string, from time.Time) map[netip.Addr][]time.Ti
 	return out
 }
 
+// timeline returns the attempts per minute for the last n minutes, oldest
+// first. The last entry is the minute that is running now. An attempt that
+// several rules of one type saw is counted once, like in groups.
+func (l *attemptLog) timeline(now time.Time, n int) []int {
+	out := make([]int, n)
+	if l == nil {
+		return out
+	}
+	type key struct {
+		rule   string
+		bucket int
+	}
+	perRule := map[key]int{}
+	end := now.Unix() / 60
+	l.mu.Lock()
+	for _, h := range l.hits {
+		if b := n - 1 - int(end-h.At/int64(time.Minute)); b >= 0 && b < n {
+			perRule[key{h.Rule, b}]++
+		}
+	}
+	l.mu.Unlock()
+	perType := map[key]int{}
+	for k, c := range perRule {
+		if t := (key{attemptType(k.rule), k.bucket}); c > perType[t] {
+			perType[t] = c
+		}
+	}
+	for k, c := range perType {
+		out[k.bucket] += c
+	}
+	return out
+}
+
 // groups returns the attempts per address and type, newest first, at most
 // max. Several rules can see the same login attempt (Remote Desktop writes
 // it to more than one log), so an address has one line per type, with the

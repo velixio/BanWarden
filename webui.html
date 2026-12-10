@@ -6,119 +6,183 @@
 <title>BanWarden</title>
 <style>
   :root {
-    --bg: #f4f5f7; --panel: #ffffff; --side: #eceef2; --line: #e2e5ea; --text: #1c2330; --muted: #667085;
-    --accent: #2456d6; --accent-text: #ffffff; --danger: #c62f2f; --ok: #1a8f4c; --warn: #a15c00;
-    --chip: #eef1f6; --hover: #f6f7f9; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --page: #f3f5f9; --card: #ffffff; --line: #e3e7ee; --text: #131a26; --muted: #5d6b82; --faint: #8b97aa;
+    --accent: #257de0; --accent-soft: #e8f1fd; --on-accent: #ffffff;
+    --bad: #c9302f; --bad-soft: #fdecec; --good: #0b7d3e; --good-soft: #e5f6ec; --warn: #9a5b00; --warn-soft: #fff3d9;
+    --hover: #f6f8fb; --field: #ffffff; --grid: #edf0f5;
+    --side: #101827; --side-text: #c5cedc; --side-muted: #7f8da3; --side-hover: #1b2638; --side-line: #1f2b3f;
+    --shadow: 0 1px 2px rgba(16, 24, 39, .06);
+    --mono: ui-monospace, "Cascadia Mono", SFMono-Regular, Menlo, Consolas, monospace;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #12151b; --panel: #181c24; --side: #0f1217; --line: #2b323f; --text: #e6e9ef; --muted: #98a2b3;
-      --accent: #6b93ff; --accent-text: #0d1117; --danger: #ff7b72; --ok: #4cc38a; --warn: #f0b354;
-      --chip: #262d39; --hover: #1f242e;
+      --page: #0b0f17; --card: #141a25; --line: #242d3d; --text: #e8ecf3; --muted: #9aa6ba; --faint: #6f7c92;
+      --accent: #338ced; --accent-soft: #15263d; --on-accent: #ffffff;
+      --bad: #ff7b7b; --bad-soft: #3a1b1f; --good: #4cc38a; --good-soft: #12301f; --warn: #f0b354; --warn-soft: #3a2a0d;
+      --hover: #1a2130; --field: #0f141d; --grid: #1e2635;
+      --side: #080b11; --side-hover: #141b28; --side-line: #1a2231;
+      --shadow: none;
     }
   }
   * { box-sizing: border-box; }
   html, body { height: 100%; }
-  body { margin: 0; background: var(--panel); color: var(--text); overflow: hidden;
-         font: 13px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-  .app { display: grid; grid-template-columns: 190px minmax(0, 1fr); height: 100%; }
+  body { margin: 0; background: var(--page); color: var(--text); overflow: hidden;
+         font: 13px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", sans-serif; }
+  .app { display: grid; grid-template-columns: 216px minmax(0, 1fr); height: 100%; }
 
-  /* ---- side bar */
-  aside { background: var(--side); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
-  .brand { padding: 12px 14px 10px; font-size: 15px; font-weight: 700; letter-spacing: -0.01em; }
-  nav { display: flex; flex-direction: column; gap: 1px; padding: 0 6px; }
-  nav button { display: flex; align-items: center; border: 0; border-radius: 6px; background: none; padding: 6px 8px;
-               color: var(--text); text-align: left; font-weight: 500; }
-  nav button:hover { background: var(--chip); }
-  nav button[aria-selected=true] { background: var(--accent); color: var(--accent-text); }
-  nav .count { margin-left: auto; padding: 0 6px; border-radius: 999px; background: var(--chip); font-size: 11px;
-               color: var(--muted); font-variant-numeric: tabular-nums; }
-  nav button[aria-selected=true] .count { background: transparent; color: inherit; }
-  .sidefoot { margin-top: auto; padding: 10px 14px; border-top: 1px solid var(--line); display: grid; gap: 4px; font-size: 12px; color: var(--muted);
+  /* ---- side bar (dark in both themes) */
+  aside { background: var(--side); color: var(--side-text); display: flex; flex-direction: column; min-height: 0; }
+  .brand { display: flex; align-items: center; gap: 10px; padding: 16px 16px 14px; font-size: 15px; font-weight: 650; color: #fff; letter-spacing: -0.01em; }
+  .brand svg { width: 26px; height: 26px; flex: none; }
+  nav { display: flex; flex-direction: column; gap: 2px; padding: 4px 10px; }
+  nav button { display: flex; align-items: center; gap: 10px; height: 34px; border: 0; border-radius: 8px; background: none; padding: 0 10px;
+               color: var(--side-text); text-align: left; font-weight: 500; }
+  nav button svg { width: 16px; height: 16px; flex: none; opacity: .75; }
+  nav button:hover { background: var(--side-hover); border: 0; color: #fff; }
+  nav button[aria-selected=true] { background: var(--accent); color: #fff; }
+  nav button[aria-selected=true] svg { opacity: 1; }
+  nav .count { margin-left: auto; min-width: 22px; text-align: center; padding: 1px 6px; border-radius: 999px; background: var(--side-hover);
+               font-size: 11px; color: var(--side-text); font-variant-numeric: tabular-nums; }
+  nav .count.alert { background: #b4541a; color: #fff; }
+  nav button[aria-selected=true] .count { background: rgba(255, 255, 255, .22); color: #fff; }
+  .sidefoot { margin-top: auto; padding: 14px 16px; border-top: 1px solid var(--side-line); display: grid; gap: 6px; font-size: 12px; color: var(--side-muted);
               overflow-wrap: anywhere; }
-  .live { display: flex; align-items: center; gap: 6px; font-weight: 600; color: var(--text); }
-  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
-  .live.ok .dot { background: var(--ok); } .live.bad .dot { background: var(--danger); }
+  .live { display: flex; align-items: center; gap: 8px; font-weight: 600; color: #fff; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--side-muted); flex: none; }
+  .live.ok .dot { background: #35c878; box-shadow: 0 0 0 3px rgba(53, 200, 120, .22); }
+  .live.bad .dot { background: #ff6b6b; }
 
   /* ---- main area */
   .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-  .top { display: flex; align-items: center; gap: 18px; padding: 0 14px; height: 40px; flex: none; border-bottom: 1px solid var(--line); }
-  .top h1 { font-size: 14px; margin: 0; }
-  .stats { display: flex; gap: 16px; margin-left: auto; color: var(--muted); white-space: nowrap; overflow: hidden; }
-  .stats b { color: var(--text); font-variant-numeric: tabular-nums; margin-right: 4px; }
-  .banner { padding: 6px 14px; color: var(--danger); border-bottom: 1px solid var(--line); flex: none; }
-  .view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-  .bar { display: flex; align-items: center; gap: 6px; padding: 6px 14px; border-bottom: 1px solid var(--line); flex: none; flex-wrap: wrap; }
-  .bar h2 { font-size: 12px; margin: 0; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); font-weight: 600; }
+  .top { display: flex; align-items: baseline; gap: 12px; padding: 16px 20px 12px; flex: none; }
+  .top h1 { font-size: 19px; margin: 0; letter-spacing: -0.015em; font-weight: 650; }
+  .top span { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .banner { margin: 0 20px 12px; padding: 8px 12px; border-radius: 8px; color: var(--bad); background: var(--bad-soft); flex: none; }
+  .view { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0 20px 14px; gap: 12px; }
+  .view.flow { overflow: auto; display: block; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow);
+          display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
+  .card.grow { flex: 1; }
+  .bar { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); flex: none; flex-wrap: wrap; }
+  .bar h2 { font-size: 13px; margin: 0; font-weight: 650; }
   .bar .n { color: var(--muted); font-variant-numeric: tabular-nums; }
-  .split { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; }
-  .pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-  .pane + .pane { border-left: 1px solid var(--line); }
+  .hint { color: var(--muted); }
+  .split { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .scroll { flex: 1; min-height: 0; overflow: auto; }
-  .pad { padding: 10px 14px; }
-  .status { display: flex; gap: 14px; align-items: center; height: 26px; padding: 0 14px; border-top: 1px solid var(--line);
+  .pad { padding: 14px; }
+  .status { display: flex; gap: 14px; align-items: center; height: 28px; padding: 0 20px; border-top: 1px solid var(--line); background: var(--card);
             flex: none; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; }
-  .msg { overflow: hidden; text-overflow: ellipsis; }
-  .msg.err { color: var(--danger); } .msg.good { color: var(--ok); }
-
+  .msg { overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+  .msg.err { color: var(--bad); } .msg.good { color: var(--good); }
   .muted { color: var(--muted); }
   .spacer { flex: 1; }
+
+  /* ---- overview */
+  .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
+  .tile { padding: 14px 16px; }
+  .tile .label { color: var(--muted); font-weight: 500; }
+  .tile b { display: block; font-size: 30px; line-height: 1.15; font-weight: 650; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .tile .sub { color: var(--faint); font-size: 12px; }
+  .tile.alert b { color: var(--warn); }
+  .grid2 { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 12px; margin-bottom: 12px; }
+  .grid2.even { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); margin-bottom: 0; }
+  .chart { position: relative; padding: 14px 14px 8px 44px; }
+  .plot { position: relative; height: 150px; display: flex; align-items: flex-end; border-bottom: 1px solid var(--line); }
+  .plot .gridline { position: absolute; left: 0; right: 0; border-top: 1px solid var(--grid); pointer-events: none; }
+  .plot .ytick { position: absolute; left: -44px; width: 38px; text-align: right; font-size: 11px; color: var(--faint); transform: translateY(-50%);
+                 font-variant-numeric: tabular-nums; pointer-events: none; }
+  .col { flex: 1; height: 100%; display: flex; align-items: flex-end; padding: 0 1px; position: relative; z-index: 1; }
+  .col i { display: block; width: 100%; background: var(--accent); border-radius: 3px 3px 0 0; min-height: 0; }
+  .col:hover { background: var(--hover); } .col:hover i { filter: brightness(1.15); }
+  .xaxis { display: flex; justify-content: space-between; font-size: 11px; color: var(--faint); padding-top: 4px; }
+  .tip { position: absolute; z-index: 5; pointer-events: none; background: var(--text); color: var(--card); padding: 4px 8px; border-radius: 6px;
+         font-size: 12px; white-space: nowrap; transform: translate(-50%, -100%); }
+  .types { display: grid; gap: 10px; padding: 14px; }
+  .types .row { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; }
+  .types .row span:nth-child(2) { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .types .track { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--grid); overflow: hidden; }
+  .types .track i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
+  .events { padding: 6px 0; }
+  .event { display: grid; grid-template-columns: 62px 64px minmax(0, 1fr); gap: 8px; align-items: baseline; padding: 5px 14px; }
+  .event time { color: var(--faint); font-variant-numeric: tabular-nums; font-size: 12px; }
+  .event .what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* ---- tables, forms */
   table { width: 100%; border-collapse: collapse; }
-  th, td { text-align: left; padding: 4px 14px; border-bottom: 1px solid var(--line); white-space: nowrap; }
-  th { position: sticky; top: 0; z-index: 1; background: var(--panel); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em;
-       color: var(--muted); font-weight: 600; box-shadow: 0 1px 0 var(--line); }
+  th, td { text-align: left; padding: 6px 14px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { position: sticky; top: 0; z-index: 1; background: var(--card); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em;
+       color: var(--faint); font-weight: 600; box-shadow: 0 1px 0 var(--line); border-bottom: 0; }
+  tbody tr:last-child td { border-bottom: 0; }
+  table.tight th, table.tight td { padding-left: 8px; padding-right: 8px; }
+  table.tight th:first-child, table.tight td:first-child { padding-left: 14px; }
+  table.tight th:last-child, table.tight td:last-child { padding-right: 14px; }
   tbody tr:hover td { background: var(--hover); }
   td.wrap { white-space: normal; }
   td.right, th.right { text-align: right; }
   td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
-  .ip { font-family: var(--mono); }
-  .empty { padding: 14px; color: var(--muted); white-space: normal; border: 0; }
+  .ip { font-family: var(--mono); font-size: 12.5px; }
+  .empty { padding: 28px 14px; color: var(--muted); white-space: normal; text-align: center; }
   form { display: contents; }
-  input[type=text], select { height: 26px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px;
-                     background: var(--bg); color: var(--text); font: inherit; }
-  input[type=text] { width: 260px; max-width: 100%; font-family: var(--mono); }
-  button { height: 26px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel);
+  input[type=text], select { height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px;
+                     background: var(--field); color: var(--text); font: inherit; }
+  input[type=text] { width: 250px; max-width: 100%; }
+  input[type=text]:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: var(--accent); }
+  button { height: 30px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card);
            color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
-  button:hover { border-color: var(--muted); }
-  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
-  button.danger { color: var(--danger); }
-  button.tiny { height: 20px; padding: 0 8px; font-size: 12px; }
+  button:hover { border-color: var(--faint); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  button.primary:hover { filter: brightness(1.08); }
+  button.tiny { height: 22px; padding: 0 9px; font-size: 12px; border-radius: 6px; }
+  button.danger { color: var(--bad); }
+  button.danger:hover { background: var(--bad-soft); border-color: var(--bad); }
   button:disabled { opacity: 0.5; cursor: default; }
-  :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-  .tag { display: inline-block; padding: 0 7px; border-radius: 999px; background: var(--chip); font-size: 11px; font-weight: 600; }
-  .tag.on { color: var(--ok); } .tag.off { color: var(--muted); } .tag.banned { color: var(--danger); } .tag.watching { color: var(--warn); }
-  pre { margin: 0; padding: 8px 14px; font: 12px/1.5 var(--mono); white-space: pre-wrap; word-break: break-word; }
-  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
-  .chips > span { font-family: var(--mono); background: var(--chip); padding: 2px 4px 2px 8px; border-radius: 6px;
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .tag { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 650; background: var(--grid); color: var(--muted); }
+  .tag.on, .tag.unban { background: var(--good-soft); color: var(--good); }
+  .tag.banned, .tag.ban { background: var(--bad-soft); color: var(--bad); }
+  .tag.watching, .tag.problem { background: var(--warn-soft); color: var(--warn); }
+  .log { font: 12px/1.6 var(--mono); padding: 8px 0; }
+  .log div { padding: 0 14px; white-space: pre-wrap; word-break: break-word; }
+  .log div:hover { background: var(--hover); }
+  .log .t { color: var(--faint); }
+  .log .ban { color: var(--bad); } .log .unban { color: var(--good); } .log .problem { color: var(--warn); }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; }
+  .chips > span { font-family: var(--mono); font-size: 12.5px; background: var(--good-soft); color: var(--good); padding: 4px 4px 4px 10px; border-radius: 8px;
                   display: inline-flex; align-items: center; gap: 4px; }
-  .chips button { border: 0; background: none; height: auto; padding: 0 5px; font-size: 14px; line-height: 1.3; color: var(--muted); border-radius: 4px; }
-  .chips button:hover { color: var(--danger); }
+  .chips button { border: 0; background: none; height: auto; padding: 0 6px; font-size: 15px; line-height: 1.3; color: inherit; opacity: .6; border-radius: 4px; }
+  .chips button:hover { opacity: 1; color: var(--bad); }
   .actions { display: inline-flex; gap: 4px; }
   [hidden] { display: none !important; }
 
+  @media (max-width: 1000px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .grid2, .grid2.even { grid-template-columns: 1fr; } .grid2.even { gap: 12px; } }
   @media (max-width: 760px) {
     .app { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
-    aside { flex-direction: row; align-items: center; border-right: 0; border-bottom: 1px solid var(--line); overflow-x: auto; }
-    .brand { padding: 8px 10px; }
-    nav { flex-direction: row; padding: 4px; }
-    nav .count { margin-left: 6px; }
+    aside { flex-direction: row; align-items: center; overflow-x: auto; }
+    .brand { padding: 8px 10px; } .brand span { display: none; }
+    nav { flex-direction: row; padding: 6px 4px; }
+    nav button svg { display: none; }
+    nav .count { margin-left: 4px; }
     .sidefoot { margin: 0 0 0 auto; border: 0; padding: 0 10px; }
-    .sidefoot .extra, .stats { display: none; }
+    .sidefoot .extra { display: none; }
+    .top { padding: 12px 12px 8px; } .view { padding: 0 12px 12px; } .banner { margin: 0 12px 10px; }
     .split { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
-    .pane + .pane { border-left: 0; border-top: 1px solid var(--line); }
   }
 </style>
 </head>
 <body>
 <div class="app">
   <aside>
-    <div class="brand">BanWarden</div>
+    <div class="brand">
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 2.5 4 5.5v6c0 4.7 3.3 8.6 8 10 4.7-1.4 8-5.3 8-10v-6l-8-3Z" fill="#257de0"/><path d="m8.5 12 2.5 2.5 4.5-5" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span>BanWarden</span>
+    </div>
     <nav role="tablist" aria-label="Sections">
-      <button role="tab" data-tab="bans" type="button">Bans<span id="tabBans" class="count"></span></button>
-      <button role="tab" data-tab="activity" type="button">Activity<span id="tabAttempts" class="count" hidden></span></button>
-      <button role="tab" data-tab="whitelist" type="button">Whitelist<span id="tabWhite" class="count"></span></button>
-      <button role="tab" data-tab="rules" type="button">Rules<span id="tabRules" class="count"></span></button>
-      <button role="tab" data-tab="log" type="button">Log</button>
+      <button role="tab" data-tab="overview" data-sub="What is happening on this computer right now" type="button"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="1.5" y="1.5" width="5.5" height="7" rx="1.2"/><rect x="9" y="1.5" width="5.5" height="4" rx="1.2"/><rect x="1.5" y="10.5" width="5.5" height="4" rx="1.2"/><rect x="9" y="7.5" width="5.5" height="7" rx="1.2"/></svg><span>Overview</span></button>
+      <button role="tab" data-tab="bans" data-sub="Addresses that are blocked in the firewall" type="button"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="m3.8 3.8 8.4 8.4"/></svg><span>Bans</span><span id="tabBans" class="count"></span></button>
+      <button role="tab" data-tab="activity" data-sub="Failed logins of the last 24 hours, since the service started" type="button"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 8h3l2-5 3 10 2-5h3"/></svg><span>Activity</span><span id="tabAttempts" class="count alert" hidden></span></button>
+      <button role="tab" data-tab="whitelist" data-sub="Addresses that are never banned" type="button"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="m5.3 8.2 1.9 1.9 3.5-3.9"/></svg><span>Whitelist</span><span id="tabWhite" class="count"></span></button>
+      <button role="tab" data-tab="rules" data-sub="What counts as an attack. Edit the rules in config.xml, it is reloaded when saved" type="button"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/><circle cx="5.5" cy="4" r="1.6" fill="var(--side)"/><circle cx="10.5" cy="8" r="1.6" fill="var(--side)"/><circle cx="6.5" cy="12" r="1.6" fill="var(--side)"/></svg><span>Rules</span><span id="tabRules" class="count"></span></button>
+      <button role="tab" data-tab="log" data-sub="Everything BanWarden did, newest first" type="button"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3 3.500h10M3 6.500h10M3 9.500h7M3 12.500h5"/></svg><span>Log</span></button>
     </nav>
     <div class="sidefoot">
       <span id="state" class="live"><span class="dot"></span><span id="stateText">Connecting</span></span>
@@ -127,73 +191,102 @@
   </aside>
 
   <div class="main">
-    <div class="top">
-      <h1 id="title">Bans</h1>
-      <div class="stats">
-        <span><b id="nTemp">–</b>temporary</span>
-        <span><b id="nPerma">–</b>permanent</span>
-        <span><b id="nAttempts">–</b>failed attempts, last hour</span>
-        <span><b id="nRules">–</b>active rules</span>
-      </div>
-    </div>
+    <div class="top"><h1 id="title">Overview</h1><span id="subtitle"></span></div>
     <div id="banner" class="banner" hidden></div>
 
-    <div class="view" data-panel="bans" role="tabpanel">
-      <div class="bar">
-        <form id="form">
-          <input id="ip" type="text" placeholder="203.0.113.5 or 2001:db8::5" aria-label="IP address" autocomplete="off" spellcheck="false">
-          <button class="primary" type="submit" data-action="ban">Ban permanently</button>
-          <button type="submit" data-action="unban">Unban</button>
-        </form>
-        <span class="spacer"></span>
-        <input id="banFilter" type="text" placeholder="Find an address" aria-label="Find an address in the ban lists" autocomplete="off" spellcheck="false">
+    <div class="view flow" data-panel="overview" role="tabpanel">
+      <div class="tiles">
+        <div class="card tile"><span class="label">Blocked now</span><b id="nBlocked">–</b><span id="nBlockedSub" class="sub">&nbsp;</span></div>
+        <div class="card tile"><span class="label">Failed logins, last hour</span><b id="nAttempts">–</b><span id="nAttemptsSub" class="sub">&nbsp;</span></div>
+        <div id="tileWatching" class="card tile"><span class="label">Trying, not banned yet</span><b id="nWatching">–</b><span class="sub">addresses below the ban limit</span></div>
+        <div class="card tile"><span class="label">Active rules</span><b id="nRules">–</b><span id="nRulesSub" class="sub">&nbsp;</span></div>
+      </div>
+      <div class="grid2">
+        <div class="card">
+          <div class="bar"><h2>Failed logins per minute</h2><span class="spacer"></span><span class="hint">last 60 minutes</span></div>
+          <div class="chart">
+            <div id="plot" class="plot" role="img"></div>
+            <div class="xaxis"><span>60 min ago</span><span>45</span><span>30</span><span>15</span><span>now</span></div>
+            <div id="tip" class="tip" hidden></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="bar"><h2>By login type</h2><span class="spacer"></span><span class="hint">last hour</span></div>
+          <div id="types" class="types"></div>
+        </div>
+      </div>
+      <div class="grid2 even">
+        <div class="card">
+          <div class="bar"><h2>Most active addresses</h2><span class="spacer"></span><span class="hint">last hour</span></div>
+          <div class="scroll"><table id="topAttackers" class="tight"></table></div>
+        </div>
+        <div class="card">
+          <div class="bar"><h2>Latest events</h2></div>
+          <div id="events" class="events"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="view" data-panel="bans" role="tabpanel" hidden>
+      <div class="card">
+        <div class="bar" style="border-bottom:0">
+          <form id="form">
+            <input id="ip" type="text" placeholder="IP address, for example 203.0.113.5" aria-label="IP address" autocomplete="off" spellcheck="false">
+            <button class="primary" type="submit" data-action="ban">Ban permanently</button>
+            <button type="submit" data-action="unban">Unban</button>
+          </form>
+          <span class="spacer"></span>
+          <input id="banFilter" type="text" placeholder="Find an address" aria-label="Find an address in the ban lists" autocomplete="off" spellcheck="false">
+        </div>
       </div>
       <div class="split">
-        <div class="pane">
-          <div class="bar"><h2>Temporary</h2><span id="cTemp" class="n"></span><span class="spacer"></span><span class="muted">lifted automatically</span></div>
+        <div class="card">
+          <div class="bar"><h2>Temporary</h2><span id="cTemp" class="n"></span><span class="spacer"></span><span class="hint">lifted automatically</span></div>
           <div class="scroll"><table id="temp"></table></div>
         </div>
-        <div class="pane">
-          <div class="bar"><h2>Permanent</h2><span id="cPerma" class="n"></span><span class="spacer"></span><span class="muted">stay until you unban them</span></div>
+        <div class="card">
+          <div class="bar"><h2>Permanent</h2><span id="cPerma" class="n"></span><span class="spacer"></span><span class="hint">stay until you unban them</span></div>
           <div class="scroll"><table id="perma"></table></div>
         </div>
       </div>
     </div>
 
     <div class="view" data-panel="activity" role="tabpanel" hidden>
-      <div class="bar">
-        <input id="actFilter" type="text" placeholder="Find an address" aria-label="Find an address" autocomplete="off" spellcheck="false">
-        <select id="typeFilter" aria-label="Type"><option value="">All types</option></select>
-        <select id="stateFilter" aria-label="State">
-          <option value="">All states</option><option value="watching">Not banned</option>
-          <option value="banned">Banned</option><option value="whitelisted">Whitelisted</option>
-        </select>
-        <span id="cAct" class="n"></span>
-        <span class="spacer"></span>
-        <span class="muted">failed logins, last 24 hours, since the service started</span>
+      <div class="card grow">
+        <div class="bar">
+          <input id="actFilter" type="text" placeholder="Find an address" aria-label="Find an address" autocomplete="off" spellcheck="false">
+          <select id="typeFilter" aria-label="Type"><option value="">All types</option></select>
+          <select id="stateFilter" aria-label="State">
+            <option value="">All states</option><option value="watching">Not banned</option>
+            <option value="banned">Banned</option><option value="whitelisted">Whitelisted</option>
+          </select>
+          <span class="spacer"></span>
+          <span id="cAct" class="n"></span>
+        </div>
+        <div class="scroll"><table id="attempts"></table></div>
       </div>
-      <div class="scroll"><table id="attempts"></table></div>
     </div>
 
     <div class="view" data-panel="whitelist" role="tabpanel" hidden>
-      <div class="bar">
-        <form id="whiteForm">
-          <input id="whiteEntry" type="text" placeholder="203.0.113.5, 10.0.0.0/8 or 192.168.*" aria-label="Address, range or pattern to whitelist" autocomplete="off" spellcheck="false">
-          <button class="primary" type="submit">Add to whitelist</button>
-        </form>
-        <span class="spacer"></span>
-        <span class="muted">never banned, saved in config.xml</span>
+      <div class="card">
+        <div class="bar">
+          <form id="whiteForm">
+            <input id="whiteEntry" type="text" placeholder="203.0.113.5, 10.0.0.0/8 or 192.168.*" aria-label="Address, range or pattern to whitelist" autocomplete="off" spellcheck="false">
+            <button class="primary" type="submit">Add to whitelist</button>
+          </form>
+          <span class="spacer"></span>
+          <span class="hint">saved in config.xml</span>
+        </div>
+        <div class="pad"><div id="white" class="chips"></div></div>
       </div>
-      <div class="scroll pad"><div id="white" class="chips"></div></div>
     </div>
 
     <div class="view" data-panel="rules" role="tabpanel" hidden>
-      <div class="scroll"><table id="rules"></table></div>
-      <div class="bar" style="border-top:1px solid var(--line);border-bottom:0"><span class="muted">Edit the rules in config.xml, it is reloaded when saved.</span></div>
+      <div class="card grow"><div class="scroll"><table id="rules"></table></div></div>
     </div>
 
     <div class="view" data-panel="log" role="tabpanel" hidden>
-      <div class="scroll"><pre id="log"></pre></div>
+      <div class="card grow"><div class="scroll"><div id="log" class="log"></div></div></div>
     </div>
 
     <div class="status">
@@ -216,13 +309,14 @@ function el(tag, props, ...kids) {
   return n;
 }
 
-// ---- tabs
+// ---- sections
 const tabs = [...document.querySelectorAll("nav [data-tab]")];
 function showTab(name) {
-  if (!tabs.some(t => t.dataset.tab === name)) name = "bans";
+  if (!tabs.some(t => t.dataset.tab === name)) name = "overview";
   for (const t of tabs) {
-    t.setAttribute("aria-selected", t.dataset.tab === name);
-    if (t.dataset.tab === name) $("title").textContent = t.firstChild.textContent;
+    const on = t.dataset.tab === name;
+    t.setAttribute("aria-selected", on);
+    if (on) { $("title").textContent = t.children[1].textContent; $("subtitle").textContent = t.dataset.sub; }
   }
   for (const p of document.querySelectorAll("[data-panel]")) p.hidden = p.dataset.panel !== name;
   if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
@@ -283,6 +377,101 @@ function actionButton(label, aria, fn, danger) {
 const unbanCell = ip => el("td", { className: "right" }, actionButton("Unban", "Unban " + ip, () => send("unban", ip), true));
 
 // ---- rendering
+const stateText = { banned: "Banned", whitelisted: "Whitelisted", watching: "Not banned" };
+const stateTag = a => el("span", { className: "tag " + a.state, textContent: stateText[a.state] || a.state });
+function attemptActions(a, short) {
+  const acts = el("span", { className: "actions" });
+  if (a.state === "banned") acts.append(actionButton("Unban", "Unban " + a.ip, () => send("unban", a.ip), true));
+  if (a.state === "watching") {
+    acts.append(actionButton("Ban", "Ban " + a.ip, () => send("ban", a.ip), true));
+    if (!short) acts.append(actionButton("Whitelist", "Whitelist " + a.ip, () => changeWhitelist("add", a.ip)));
+  }
+  return el("td", { className: "right" }, acts);
+}
+
+// A log line is "2026-12-09 20:00:01 text". kind is for the colour.
+function parseLog(line) {
+  const m = /^(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d) (.*)$/.exec(line);
+  const text = m ? m[3] : line;
+  const kind = /^BAN /.test(text) ? "ban" : /^UNBAN /.test(text) ? "unban" : /error|cannot|invalid|not started|problem/i.test(text) ? "problem" : "";
+  return { date: m ? m[1] : "", time: m ? m[2] : "", text, kind };
+}
+
+function niceMax(n) {
+  if (n <= 4) return 4;
+  const p = Math.pow(10, Math.floor(Math.log10(n)));
+  for (const m of [1, 2, 4, 5, 10]) if (n <= m * p) return m * p;
+  return 10 * p;
+}
+
+function renderChart(d) {
+  const data = d.timeline || [], plot = $("plot"), tip = $("tip");
+  const max = niceMax(Math.max(0, ...data));
+  const end = Math.floor((Date.now() + skew) / 60000) * 60000; // start of the running minute
+  plot.replaceChildren();
+  for (const f of [0.5, 1]) {
+    plot.append(el("div", { className: "gridline", style: "bottom:" + f * 100 + "%" }));
+    plot.append(el("span", { className: "ytick", style: "bottom:" + f * 100 + "%;transform:translateY(50%)", textContent: max * f }));
+  }
+  plot.append(el("span", { className: "ytick", style: "bottom:0;transform:translateY(50%)", textContent: "0" }));
+  data.forEach((v, i) => {
+    const at = new Date(end - (data.length - 1 - i) * 60000);
+    const label = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + " · " + v + (v === 1 ? " failed login" : " failed logins");
+    const col = el("div", { className: "col" }, el("i", { style: "height:" + (v ? Math.max(2, v / max * 100) : 0) + "%" }));
+    col.onmouseenter = () => {
+      tip.textContent = label;
+      tip.style.left = col.offsetLeft + plot.offsetLeft + col.offsetWidth / 2 + "px";
+      tip.style.top = plot.offsetTop + plot.offsetHeight * (1 - v / max) - 6 + "px";
+      tip.hidden = false;
+    };
+    col.onmouseleave = () => { tip.hidden = true; };
+    plot.append(col);
+  });
+  const total = data.reduce((a, b) => a + b, 0);
+  plot.setAttribute("aria-label", "Failed logins per minute in the last 60 minutes: " + total + " in total, at most " + Math.max(0, ...data) + " in one minute.");
+}
+
+function renderOverview(d) {
+  const lastHour = d.attempts.reduce((n, a) => n + a.lastHour, 0);
+  const watching = d.attempts.filter(a => a.state === "watching").length;
+  const active = d.rules.filter(r => r.active).length;
+  $("nBlocked").textContent = d.temp.length + d.perma.length;
+  $("nBlockedSub").textContent = d.temp.length + " temporary, " + d.perma.length + " permanent";
+  $("nAttempts").textContent = lastHour;
+  $("nAttemptsSub").textContent = "from " + d.attempts.filter(a => a.lastHour).length + " addresses";
+  $("nWatching").textContent = watching;
+  $("tileWatching").classList.toggle("alert", watching > 0);
+  $("nRules").textContent = active;
+  $("nRulesSub").textContent = d.checkInterval ? "logs are read every " + d.checkInterval + " s" : "of " + d.rules.length;
+
+  renderChart(d);
+
+  const byType = {};
+  for (const a of d.attempts) if (a.lastHour) byType[a.type] = (byType[a.type] || 0) + a.lastHour;
+  const types = Object.entries(byType).sort((x, y) => y[1] - x[1]);
+  const top = types.length ? types[0][1] : 1;
+  $("types").replaceChildren(...(types.length ? types.map(([name, n]) => el("div", { className: "row" },
+    el("span", { textContent: name }), el("span", { textContent: n }),
+    el("div", { className: "track" }, el("i", { style: "width:" + n / top * 100 + "%" })))) :
+    [el("span", { className: "muted", textContent: "No failed logins in the last hour." })]));
+
+  const worst = d.attempts.filter(a => a.lastHour && a.state !== "whitelisted").sort((x, y) => y.lastHour - x.lastHour).slice(0, 8);
+  fill($("topAttackers"), ["Address", "Type", "#Last hour", ">"], worst.map(a => [
+    el("td", { className: "ip", textContent: a.ip }),
+    el("td", { className: "wrap", textContent: a.type }),
+    el("td", { className: "num", textContent: a.lastHour }),
+    a.state === "banned" ? el("td", { className: "right" }, stateTag(a)) : attemptActions(a, true),
+  ]), "No failed logins in the last hour.");
+
+  const events = d.log.slice(0, 9).map(parseLog);
+  $("events").replaceChildren(...(events.length ? events.map(e => {
+    const what = el("span", { className: "what", textContent: e.text.replace(/^(UN)?BAN /, "") });
+    what.title = e.text;
+    return el("div", { className: "event" }, el("time", { textContent: e.time }),
+      el("span", null, el("span", { className: "tag " + e.kind, textContent: { ban: "Ban", unban: "Unban", problem: "Problem" }[e.kind] || "Info" })), what);
+  }) : [el("div", { className: "empty", textContent: "Nothing logged yet." })]));
+}
+
 function renderBans(d) {
   const find = $("banFilter").value.trim().toLowerCase();
   const match = b => !find || b.ip.includes(find);
@@ -290,9 +479,10 @@ function renderBans(d) {
   $("cTemp").textContent = find ? temp.length + " of " + d.temp.length : d.temp.length;
   $("cPerma").textContent = find ? perma.length + " of " + d.perma.length : d.perma.length;
 
-  fill($("temp"), ["Address", "Rule", "#Time left", ">"], temp.map(b => [
+  const why = (text, rule) => { const td = el("td", { className: "muted", textContent: text }); if (rule) td.title = "Rule " + rule; return td; };
+  fill($("temp"), ["Address", "Reason", "#Time left", ">"], temp.map(b => [
     el("td", { className: "ip", textContent: b.ip }),
-    el("td", { textContent: b.rule || "" }),
+    why(b.type || b.rule || "", b.rule),
     timeCell("left", b.until),
     unbanCell(b.ip),
   ]), d.temp.length ? "No address matches." : "No temporary bans.");
@@ -300,7 +490,7 @@ function renderBans(d) {
   fill($("perma"), ["Address", "Since", "Reason", ">"], perma.map(b => [
     el("td", { className: "ip", textContent: b.ip }),
     el("td", { textContent: new Date(b.since).toLocaleDateString() }),
-    el("td", { textContent: b.reason || "" }),
+    b.type ? why(b.type, b.reason) : why({ manual: "Banned by hand", "config.xml": "Ban list in config.xml" }[b.reason] || b.reason || ""),
     unbanCell(b.ip),
   ]), d.perma.length ? "No address matches." : "No permanent bans.");
   tick();
@@ -316,15 +506,8 @@ function renderAttempts(d) {
 
   const rows = d.attempts.filter(a => (!typeSel.value || a.type === typeSel.value) && (!state || a.state === state)
     && (!find || a.ip.includes(find)));
-  $("cAct").textContent = rows.length === d.attempts.length ? rows.length + " addresses" : rows.length + " of " + d.attempts.length;
-  const stateText = { banned: "Banned", whitelisted: "Whitelisted", watching: "Not banned" };
+  $("cAct").textContent = rows.length === d.attempts.length ? rows.length + " addresses" : rows.length + " of " + d.attempts.length + " addresses";
   fill($("attempts"), ["Address", "Type", "#Attempts", "#Last hour", "#Last seen", "State", ">"], rows.map(a => {
-    const acts = el("span", { className: "actions" });
-    if (a.state === "banned") acts.append(actionButton("Unban", "Unban " + a.ip, () => send("unban", a.ip), true));
-    if (a.state === "watching") {
-      acts.append(actionButton("Ban", "Ban " + a.ip, () => send("ban", a.ip), true));
-      acts.append(actionButton("Whitelist", "Whitelist " + a.ip, () => changeWhitelist("add", a.ip)));
-    }
     const type = el("td", { textContent: a.type });
     type.title = "Rule " + a.rule;
     return [
@@ -333,8 +516,8 @@ function renderAttempts(d) {
       el("td", { className: "num", textContent: a.count }),
       el("td", { className: "num", textContent: a.lastHour }),
       timeCell("ago", a.last),
-      el("td", null, el("span", { className: "tag " + a.state, textContent: stateText[a.state] || a.state })),
-      el("td", { className: "right" }, acts),
+      el("td", null, stateTag(a)),
+      attemptActions(a),
     ];
   }), d.attempts.length ? "Nothing matches this filter."
                          : "No failed login attempts seen since the service started. That is good news.");
@@ -344,16 +527,10 @@ function renderAttempts(d) {
 function render(d) {
   last = d;
   skew = new Date(d.now) - Date.now();
-  $("meta").textContent = "Version " + d.version + " · " + ({ windows: "Windows", linux: "Linux", darwin: "macOS" }[d.system] || d.system)
-    + (d.checkInterval ? " · checks every " + d.checkInterval + " s" : "");
-  const active = d.rules.filter(r => r.active).length;
-  $("nTemp").textContent = d.temp.length;
-  $("nPerma").textContent = d.perma.length;
-  $("nRules").textContent = active;
-  $("nAttempts").textContent = d.attempts.reduce((n, a) => n + a.lastHour, 0);
+  $("meta").textContent = "Version " + d.version + " · " + ({ windows: "Windows", linux: "Linux", darwin: "macOS" }[d.system] || d.system);
   $("tabBans").textContent = d.temp.length + d.perma.length;
   $("tabWhite").textContent = d.whitelist.length;
-  $("tabRules").textContent = active;
+  $("tabRules").textContent = d.rules.filter(r => r.active).length;
   const watching = d.attempts.filter(a => a.state === "watching").length;
   $("tabAttempts").hidden = !watching;
   $("tabAttempts").textContent = watching;
@@ -363,6 +540,7 @@ function render(d) {
   banner.hidden = !d.configError;
   banner.textContent = d.configError ? "config.xml has a problem, the previous rules stay in use: " + d.configError : "";
 
+  renderOverview(d);
   renderBans(d);
   renderAttempts(d);
 
@@ -381,10 +559,12 @@ function render(d) {
     x.setAttribute("aria-label", "Remove " + w + " from the whitelist");
     x.onclick = () => changeWhitelist("remove", w);
     return el("span", null, w, x);
-  }) : [el("span", { className: "muted", textContent: "The whitelist is empty." })]));
+  }) : [el("span", { className: "muted", style: "background:none;padding:0", textContent: "The whitelist is empty." })]));
 
-  const pending = d.pending.length ? ["Waiting for the next check: " + d.pending.join(", "), ""] : [];
-  $("log").textContent = pending.concat(d.log).join("\n") || "Nothing logged yet.";
+  const lines = d.pending.map(p => ({ date: "", time: "", text: "Waiting for the next check: " + p, kind: "problem" })).concat(d.log.map(parseLog));
+  $("log").replaceChildren(...(lines.length ? lines.map(e => el("div", { className: e.kind },
+    el("span", { className: "t", textContent: e.date ? e.date + " " + e.time + "  " : "" }), e.text)) :
+    [el("div", { className: "muted", textContent: "Nothing logged yet." })]));
   $("foot").textContent = "Data folder: " + d.dataDir;
 }
 

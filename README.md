@@ -81,6 +81,9 @@ The service has a web page that fills the browser window like an app. It
 is live: the service sends every change to the open page (WebSocket), the
 page does not ask on a timer. It has these sections:
 
+- **Overview**: how many addresses are blocked, the failed logins per
+  minute of the last hour as a chart, the login types, the most active
+  addresses and the latest events.
 - **Bans**: temporary and permanent bans, ban and unban an address.
 - **Activity**: the failed login attempts of the last 24 hours per address
   and type (Remote Desktop, SMB, SSH, SQL Server, ...), also for addresses
