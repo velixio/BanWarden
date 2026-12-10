@@ -459,12 +459,9 @@ func (a *app) syncRemote(ctx context.Context) {
 
 // ---- command line
 
-// remoteCommand shows or changes whether remote viewing is on.
-func remoteCommand(args []string) error {
-	dir, err := ensureDataDir()
-	if err != nil {
-		return err
-	}
+// setRemotePort writes <RemotePort> to config.xml (0 = off). The running
+// service reloads the file at its next check.
+func setRemotePort(dir string, port int) error {
 	path := filepath.Join(dir, "config.xml")
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
@@ -473,16 +470,28 @@ func remoteCommand(args []string) error {
 	if err != nil {
 		return err
 	}
-	set := func(value string) error {
-		out, err := core.SetGlobalValue(data, "RemotePort", value)
-		if err != nil {
-			return err
-		}
-		tmp := path + ".new"
-		if err := os.WriteFile(tmp, out, 0o644); err != nil {
-			return err
-		}
-		return os.Rename(tmp, path)
+	out, err := core.SetGlobalValue(data, "RemotePort", strconv.Itoa(port))
+	if err != nil {
+		return err
+	}
+	tmp := path + ".new"
+	if err := os.WriteFile(tmp, out, 0o644); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		return err
+	}
+	if port == 0 {
+		return revokeLinks(dir, time.Now())
+	}
+	return nil
+}
+
+// remoteCommand shows or changes whether remote viewing is on.
+func remoteCommand(args []string) error {
+	dir, err := ensureDataDir()
+	if err != nil {
+		return err
 	}
 	action := ""
 	if len(args) > 0 {
@@ -496,31 +505,27 @@ func remoteCommand(args []string) error {
 				return fmt.Errorf("%q is not a port number", args[1])
 			}
 		}
-		if err := set(strconv.Itoa(port)); err != nil {
+		if err := setRemotePort(dir, port); err != nil {
 			return err
 		}
-		fmt.Printf(`Remote viewing is on, HTTPS on port %d. The service picks this up within a minute.
-
-1. Open the port in the firewall of this server and of your provider, for
-   example: %s
-2. Make a link:  %s link
-`, port, openPortHint(port), exeName)
+		fmt.Printf("Remote viewing is on (HTTPS, port %d).\n\n", port)
+		fmt.Printf("1. Open the port in the firewall of this server and of your provider:\n   %s\n", openPortHint(port))
+		fmt.Printf("2. Make a link:\n   %s link\n", exeName)
 	case "off":
-		if err := set("0"); err != nil {
+		if err := setRemotePort(dir, 0); err != nil {
 			return err
 		}
-		revokeLinks(dir, time.Now())
 		fmt.Println("Remote viewing is off. All links and sessions are ended.")
 	case "":
-		cfg, err := core.ParseConfig(data)
-		if err != nil {
+		cfg, err := core.LoadConfig(filepath.Join(dir, "config.xml"))
+		if err != nil && !os.IsNotExist(err) {
 			return err
 		}
-		if cfg.RemotePort == 0 {
-			fmt.Printf("Remote viewing is off. Turn it on with: %s remote on [port]\n", exeName)
+		if cfg == nil || cfg.RemotePort == 0 {
+			fmt.Printf("Remote viewing is off. To turn it on and get a link, run: %s link\n", exeName)
 			return nil
 		}
-		fmt.Printf("Remote viewing is on, HTTPS on port %d.\n", cfg.RemotePort)
+		fmt.Printf("Remote viewing is on (HTTPS, port %d).\n", cfg.RemotePort)
 		if cfg.RemoteAllow != nil {
 			fmt.Println("Only these addresses can connect:", strings.Join(cfg.RemoteAllowEntries, ", "))
 		} else {
@@ -531,29 +536,93 @@ func remoteCommand(args []string) error {
 		} else {
 			fmt.Println("A remote session can only look (<RemoteChanges> in config.xml).")
 		}
+		fmt.Printf("Make a link with: %s link\n", exeName)
 	default:
 		return fmt.Errorf("use: %s remote [on [port] | off]", exeName)
 	}
 	return nil
 }
 
+// askYes asks a yes/no question in the terminal. Without a terminal (a
+// script, or the hidden Administrator copy on Windows) the answer is no.
+func askYes(question string) bool {
+	if st, err := os.Stdin.Stat(); err != nil || st.Mode()&os.ModeCharDevice == 0 {
+		return false
+	}
+	fmt.Print(question + " [Y/n] ")
+	var answer string
+	fmt.Scanln(&answer)
+	answer = strings.ToLower(strings.TrimSpace(answer))
+	return answer == "" || answer == "y" || answer == "yes"
+}
+
+// waitForPort waits until something listens on a local port.
+func waitForPort(port int, wait time.Duration) bool {
+	for end := time.Now().Add(wait); ; {
+		c, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), time.Second)
+		if err == nil {
+			c.Close()
+			return true
+		}
+		if time.Now().After(end) {
+			return false
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+}
+
 // linkCommand prints a new one-time link, or ends all links and sessions.
+// If remote viewing is off it offers to turn it on first.
 func linkCommand(args []string) error {
 	dir, err := ensureDataDir()
 	if err != nil {
 		return err
 	}
-	if len(args) > 0 && strings.EqualFold(args[0], "revoke") {
-		if err := revokeLinks(dir, time.Now()); err != nil {
+	yes, host := false, ""
+	for _, a := range args {
+		switch strings.ToLower(a) {
+		case "-y", "--yes":
+			yes = true
+		case "revoke":
+			if err := revokeLinks(dir, time.Now()); err != nil {
+				return err
+			}
+			fmt.Println("All links and remote sessions are ended.")
+			return nil
+		default:
+			host = a
+		}
+	}
+
+	cfg, err := core.LoadConfig(filepath.Join(dir, "config.xml"))
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	port := 0
+	if cfg != nil {
+		port = cfg.RemotePort
+	}
+	turnedOn := false
+	if port == 0 {
+		fmt.Println("Remote viewing is off. It lets you open the web UI from another computer")
+		fmt.Printf("over HTTPS (port %d), with one-time links, view only.\n", defaultRemote)
+		if !yes && !askYes("Turn it on now?") {
+			fmt.Printf("Nothing was changed. To turn it on without the question: %s link --yes\n", exeName)
+			return nil
+		}
+		// The answer is kept for the case that Windows has to repeat this
+		// command as Administrator, where nobody can be asked again.
+		if !yes {
+			os.Args = append(os.Args, "--yes")
+		}
+		port = defaultRemote
+		if err := setRemotePort(dir, port); err != nil {
 			return err
 		}
-		fmt.Println("All links and remote sessions are ended.")
-		return nil
+		turnedOn = true
+		fmt.Println("Remote viewing is on.")
 	}
-	cfg, err := core.LoadConfig(filepath.Join(dir, "config.xml"))
-	if err != nil || cfg.RemotePort == 0 {
-		return fmt.Errorf("remote viewing is off, turn it on first with: %s remote on", exeName)
-	}
+
 	_, print, err := ensureCert(dir)
 	if err != nil {
 		return err
@@ -562,24 +631,34 @@ func linkCommand(args []string) error {
 	if err != nil {
 		return err
 	}
-	host, guessed := "", false
-	if len(args) > 0 {
-		host = args[0]
-	} else {
-		host, guessed = ownAddress(), true
-	}
-	if strings.Contains(host, ":") && !strings.HasPrefix(host, "[") {
-		host = "[" + host + "]" // IPv6
-	}
-	fmt.Printf("https://%s/l/%s\n\n", net.JoinHostPort(strings.Trim(host, "[]"), strconv.Itoa(cfg.RemotePort)), secret)
-	fmt.Println("The link works once and must be opened within 15 minutes. The session then lasts 12 hours.")
+	guessed := host == ""
 	if guessed {
-		fmt.Printf("If %s is not the address you reach this server at, replace it in the link,\nor run: %s link <address or name>\n", host, exeName)
+		host = ownAddress()
 	}
-	fmt.Println("\nThe browser warns once that it cannot verify the certificate. That is expected: BanWarden")
-	fmt.Println("made the certificate itself. To be sure it is this server, compare the SHA-256 fingerprint")
-	fmt.Println("in the certificate details of the browser with:")
-	fmt.Println("  " + print)
+	host = strings.Trim(host, "[]")
+
+	// the service needs a moment to open the port after the change
+	listening := waitForPort(port, 3*time.Second)
+	if !listening && turnedOn {
+		fmt.Print("Waiting for the service to open the port ...")
+		listening = waitForPort(port, 45*time.Second)
+		fmt.Println()
+	}
+
+	fmt.Printf("\nOpen this link in your browser:\n\n  https://%s/l/%s\n\n", net.JoinHostPort(host, strconv.Itoa(port)), secret)
+	fmt.Println("- It works once and must be opened within 15 minutes. You then stay signed in for 12 hours.")
+	fmt.Println("- The browser warns once about the certificate. That is expected, BanWarden made it itself.")
+	fmt.Println("  Choose \"Advanced\" and continue. To be sure it is this server, compare the SHA-256")
+	fmt.Println("  fingerprint the browser shows with: " + print)
+	if guessed {
+		fmt.Printf("- If you reach this server under another address than %s, put that into the link,\n  or run: %s link <address or name>\n", host, exeName)
+	}
+	if turnedOn {
+		fmt.Printf("- Port %d must be open in the firewall of this server and of your provider:\n  %s\n", port, openPortHint(port))
+	}
+	if !listening {
+		fmt.Printf("\nNote: nothing answers on port %d yet. Is the BanWarden service running? Check with: %s status\n", port, exeName)
+	}
 	return nil
 }
 

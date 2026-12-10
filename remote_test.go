@@ -179,3 +179,63 @@ func TestRemoteConfig(t *testing.T) {
 		t.Fatal("RemotePort equal to WebPort must be refused with a warning")
 	}
 }
+
+func TestRemoteFromLocalPage(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "config.xml"), defaultConfig(), 0o644)
+	call := func(ui *webUI, path, body string) (int, map[string]any) {
+		r := httptest.NewRequest("POST", path, strings.NewReader(body))
+		r.Header.Set("X-BanWarden", "1")
+		w := httptest.NewRecorder()
+		ui.routes().ServeHTTP(w, r)
+		var out map[string]any
+		json.Unmarshal(w.Body.Bytes(), &out)
+		return w.Code, out
+	}
+	woken := 0
+	local := &webUI{dir: dir, port: 7878, attempts: newAttemptLog(), wake: func() { woken++ }}
+	// a remote session must not be able to keep itself alive, even when it may change things
+	far := &webUI{dir: dir, port: 7879, attempts: newAttemptLog(), remote: true, viewOnly: false}
+
+	if code, _ := call(local, "/api/link", "{}"); code != http.StatusBadRequest {
+		t.Fatalf("link while remote viewing is off: %d", code)
+	}
+	if code, _ := call(far, "/api/remote", `{"action":"on"}`); code != http.StatusForbidden {
+		t.Fatalf("remote session turning remote viewing on: %d", code)
+	}
+	if code, _ := call(local, "/api/remote", `{"action":"on"}`); code != 200 || woken != 1 {
+		t.Fatalf("turn on: %d, woken %d", code, woken)
+	}
+	if st := local.buildStatus(time.Now()); st.Remote.Port != defaultRemote || st.Remote.Session || st.Remote.OpenPort == "" {
+		t.Fatalf("status after turning on: %+v", st.Remote)
+	}
+	if st := far.buildStatus(time.Now()); !st.Remote.Session || st.Remote.Host != "" {
+		t.Fatalf("status of a remote session: %+v", st.Remote)
+	}
+	if code, _ := call(far, "/api/link", "{}"); code != http.StatusForbidden {
+		t.Fatalf("remote session making a link: %d", code)
+	}
+
+	code, out := call(local, "/api/link", "{}")
+	secret, _ := out["secret"].(string)
+	if code != 200 || len(secret) < 40 || out["port"] != float64(defaultRemote) || out["fingerprint"] == "" {
+		t.Fatalf("link: %d %v", code, out)
+	}
+	auth := loadRemoteAuth(dir)
+	cookie, result := auth.open(secret, time.Now())
+	if result != linkOK || !auth.valid(cookie, time.Now()) {
+		t.Fatal("the link made by the page must open a session")
+	}
+
+	// turning it off ends the session
+	time.Sleep(10 * time.Millisecond)
+	if code, _ := call(local, "/api/remote", `{"action":"off"}`); code != 200 {
+		t.Fatalf("turn off: %d", code)
+	}
+	if cfg, _ := core.LoadConfig(filepath.Join(dir, "config.xml")); cfg.RemotePort != 0 {
+		t.Fatal("RemotePort must be 0 after turning off")
+	}
+	if auth.valid(cookie, time.Now()) {
+		t.Fatal("session still valid after remote viewing was turned off")
+	}
+}

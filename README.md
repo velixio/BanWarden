@@ -110,12 +110,17 @@ the port there.
 ## Remote viewing
 
 The web UI can also be opened from another computer. This is **off** until
-you turn it on:
+you turn it on. One command does it all:
 
 ```
-banwarden remote on        # HTTPS on port 7879, or: remote on <port>
-banwarden link             # prints a link, open it in your browser
+banwarden link
 ```
+
+If remote viewing is off it asks whether to turn it on (HTTPS on port 7879),
+then prints a link to open in your browser. `banwarden link --yes` skips the
+question, `banwarden remote on <port>` chooses another port. The same can be
+done on the **Remote** page of the local web UI: turn it on, create a link,
+copy it.
 
 Open the port in the firewall of the server (Linux: `sudo ufw allow 7879/tcp`)
 and of your provider. No static IP address is needed.
@@ -136,6 +141,11 @@ How it is kept safe:
 - **Guessing is banned.** An address that sends 5 wrong links within 10
   minutes is banned permanently. An expired link of your own does not count.
 - Only hashes of the secrets are stored in the data folder.
+- A remote session can never make links or turn remote viewing on or off,
+  so a session cannot keep itself alive.
+- The local web UI has no login, so everybody who can use a browser on the
+  server can make a link there. On a server with several user accounts turn
+  the local page off (`<WebPort>0</WebPort>`) and use `banwarden link`.
 
 The safest way stays a tunnel or VPN, which needs none of this:
 `ssh -L 7878:127.0.0.1:7878 your-server`.

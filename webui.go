@@ -104,6 +104,8 @@ func (ui *webUI) routes() http.Handler {
 	mux.HandleFunc("POST /api/ban", ui.request("ban"))
 	mux.HandleFunc("POST /api/unban", ui.request("unban"))
 	mux.HandleFunc("POST /api/whitelist", ui.whitelist)
+	mux.HandleFunc("POST /api/remote", ui.remoteSwitch)
+	mux.HandleFunc("POST /api/link", ui.remoteLink)
 	return mux
 }
 
@@ -149,6 +151,16 @@ type webRule struct {
 	Logs     []string `json:"logs"`
 }
 
+// webRemote is the state of remote viewing, for the Remote page.
+type webRemote struct {
+	Session  bool     `json:"session"` // this page itself is a remote session
+	Port     int      `json:"port"`    // 0 = off
+	Changes  bool     `json:"changes"` // remote sessions may change things
+	Allow    []string `json:"allow"`   // addresses that may connect, empty = all
+	Host     string   `json:"host,omitempty"`
+	OpenPort string   `json:"openPort,omitempty"` // how to open the port in the firewall
+}
+
 type webStatus struct {
 	Version       string         `json:"version"`
 	System        string         `json:"system"`
@@ -164,12 +176,14 @@ type webStatus struct {
 	Log           []string       `json:"log"`
 	Attempts      []attemptGroup `json:"attempts"`
 	ViewOnly      bool           `json:"viewOnly"` // a remote session that cannot change anything
+	Remote        webRemote      `json:"remote"`
 	Timeline      []int          `json:"timeline"` // attempts per minute, last hour, oldest first
 }
 
 // buildStatus collects everything the page shows.
 func (ui *webUI) buildStatus(now time.Time) webStatus {
 	st := webStatus{
+		Remote:  webRemote{Session: ui.remote, Allow: []string{}},
 		Version: version, System: runtime.GOOS, DataDir: ui.dir, Now: now, ViewOnly: ui.viewOnly,
 		Whitelist: []string{}, Temp: []webBan{}, Perma: []webBan{}, Pending: []string{}, Rules: []webRule{},
 	}
@@ -179,6 +193,10 @@ func (ui *webUI) buildStatus(now time.Time) webStatus {
 		st.ConfigError = err.Error()
 	} else {
 		st.CheckInterval = cfg.CheckInterval
+		st.Remote.Port, st.Remote.Changes, st.Remote.Allow = cfg.RemotePort, cfg.RemoteChanges, cfg.RemoteAllowEntries
+		if !ui.remote && cfg.RemotePort != 0 {
+			st.Remote.Host, st.Remote.OpenPort = ownAddress(), openPortHint(cfg.RemotePort)
+		}
 		st.Whitelist = cfg.WhitelistEntries
 		for _, t := range cfg.Tasks {
 			st.Rules = append(st.Rules, webRule{t.Name, attemptType(t.Name), t.Active, t.TriggerCount, t.SlowTriggerCount, t.SlowEventAge, t.EventAge, t.LockTime, t.PermaBanCount, t.EventPaths})
@@ -368,4 +386,74 @@ func webReachable(port int) bool {
 	}
 	c.Close()
 	return true
+}
+
+// localOnly refuses what a remote session must never do, whatever
+// <RemoteChanges> says: a session that could make links or turn remote
+// viewing on could keep itself alive for ever.
+func (ui *webUI) localOnly(w http.ResponseWriter, r *http.Request) bool {
+	if r.Header.Get("X-BanWarden") != "1" {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "missing header"})
+		return false
+	}
+	if ui.remote {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "This can only be done on the server itself."})
+		return false
+	}
+	return true
+}
+
+// remoteSwitch turns remote viewing on or off, or ends all sessions.
+func (ui *webUI) remoteSwitch(w http.ResponseWriter, r *http.Request) {
+	if !ui.localOnly(w, r) {
+		return
+	}
+	var body struct {
+		Action string `json:"action"`
+	}
+	json.NewDecoder(io.LimitReader(r.Body, 1<<10)).Decode(&body)
+	var err error
+	switch body.Action {
+	case "on":
+		err = setRemotePort(ui.dir, defaultRemote)
+	case "off":
+		err = setRemotePort(ui.dir, 0)
+	case "revoke":
+		err = revokeLinks(ui.dir, time.Now())
+	default:
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad request"})
+		return
+	}
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	ui.hub.poke()
+	if ui.wake != nil {
+		ui.wake() // reload config.xml and open or close the port now
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"done": body.Action})
+}
+
+// remoteLink makes a one-time link. The page builds the address from it.
+func (ui *webUI) remoteLink(w http.ResponseWriter, r *http.Request) {
+	if !ui.localOnly(w, r) {
+		return
+	}
+	cfg, err := core.LoadConfig(filepath.Join(ui.dir, "config.xml"))
+	if err != nil || cfg.RemotePort == 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Remote viewing is off."})
+		return
+	}
+	_, print, err := ensureCert(ui.dir)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	secret, err := newLink(ui.dir, time.Now())
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"secret": secret, "port": cfg.RemotePort, "fingerprint": print})
 }

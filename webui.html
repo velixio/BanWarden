@@ -173,6 +173,15 @@
   .chips button { border: 0; background: none; height: auto; padding: 0 6px; font-size: 15px; line-height: 1.3; color: inherit; opacity: .6; border-radius: 4px; }
   .chips button:hover { opacity: 1; color: var(--bad); }
   .actions { display: inline-flex; gap: 4px; }
+  .steps { display: grid; gap: 16px; }
+  .steps > div { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 12px; line-height: 1.6; }
+  .steps > div > b { width: 24px; height: 24px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; font-size: 12px; }
+  .steps input, .steps button { margin-top: 6px; }
+  .steps input[type=text] { width: 340px; }
+  .linkrow { display: flex; gap: 8px; align-items: center; }
+  .linkrow input[type=text] { flex: 1; width: auto; min-width: 0; font-family: var(--mono); font-size: 12px; }
+  .notes p, .steps p { margin: 0 0 8px; max-width: 760px; } .notes p:last-child { margin-bottom: 0; }
+  code { font-family: var(--mono); font-size: 12px; background: var(--grid); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
   /* a remote session that can only look */
   .viewonly form, .viewonly .actions, .viewonly td button, .viewonly .chips button { display: none !important; }
   [hidden] { display: none !important; }
@@ -207,6 +216,7 @@
       <button role="tab" data-tab="activity" data-sub="Failed logins of the last 24 hours, since the service started" type="button"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 8h3l2-5 3 10 2-5h3"/></svg><span>Activity</span><span id="tabAttempts" class="count alert" hidden></span></button>
       <button role="tab" data-tab="whitelist" data-sub="Addresses that are never banned" type="button"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="m5.3 8.2 1.9 1.9 3.5-3.9"/></svg><span>Whitelist</span><span id="tabWhite" class="count"></span></button>
       <button role="tab" data-tab="rules" data-sub="What counts as an attack. Edit the rules in config.xml, it is reloaded when saved" type="button"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/><circle cx="5.5" cy="4" r="1.6" fill="var(--side)"/><circle cx="10.5" cy="8" r="1.6" fill="var(--side)"/><circle cx="6.5" cy="12" r="1.6" fill="var(--side)"/></svg><span>Rules</span><span id="tabRules" class="count"></span></button>
+      <button id="tabRemoteBtn" role="tab" data-tab="remote" data-sub="Open this page from another computer" type="button"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M2 8h12M8 2c2 1.7 2 10.3 0 12M8 2c-2 1.7-2 10.3 0 12"/></svg><span>Remote</span><span id="tabRemote" class="count"></span></button>
       <button role="tab" data-tab="log" data-sub="Everything BanWarden did, newest first" type="button"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3 3.500h10M3 6.500h10M3 9.500h7M3 12.500h5"/></svg><span>Log</span></button>
     </nav>
     <div class="sidefoot">
@@ -314,6 +324,40 @@
 
     <div class="view" data-panel="rules" role="tabpanel" hidden>
       <div class="card grow"><div class="scroll"><table id="rules"></table></div></div>
+    </div>
+
+    <div class="view flow" data-panel="remote" role="tabpanel" hidden>
+      <div class="card" style="margin-bottom:12px">
+        <div class="bar" style="border-bottom:0">
+          <span id="remoteTag" class="tag"></span>
+          <span id="remoteState"></span>
+          <span class="spacer"></span>
+          <button id="remoteRevoke" type="button" hidden>End all sessions</button>
+          <button id="remoteToggle" type="button"></button>
+        </div>
+      </div>
+      <div id="remoteOn" class="card" style="margin-bottom:12px" hidden>
+        <div class="bar"><h2>Open this page from another computer</h2></div>
+        <div class="pad steps">
+          <div><b>1</b><div>Address or name under which you reach this server<br>
+            <input id="remoteHost" type="text" aria-label="Address or name of this server" autocomplete="off" spellcheck="false"></div></div>
+          <div><b>2</b><div>Make a link. It works once and must be opened within 15 minutes; you then stay signed in for 12 hours.<br>
+            <button id="remoteMake" class="primary" type="button">Create link</button></div></div>
+          <div id="remoteResult" hidden><b>3</b><div>Open it in the browser of the other computer<br>
+            <span class="linkrow"><input id="remoteLink" type="text" readonly aria-label="The link"><button id="remoteCopy" type="button">Copy</button></span>
+            <p class="muted">The browser warns once about the certificate, because BanWarden made it itself. Choose "Advanced" and continue.
+              To be sure it is this server, compare the SHA-256 fingerprint the browser shows with:<br><code id="remotePrint"></code></p></div></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="bar"><h2>How it is kept safe</h2></div>
+        <div class="pad notes">
+          <p>Remote viewing is a second door, separate from this local page. It is always HTTPS and has no password: a link with a long random secret opens a session, and an address that guesses links is banned.</p>
+          <p id="remoteMode"></p>
+          <p id="remotePortHint" hidden>The port must be open in the firewall of this server and of your provider: <code id="remotePortCmd"></code></p>
+          <p>This local page has no login. Everybody who can use a browser on this server can make a link here. If other people have accounts on this server, turn the local page off with <code>&lt;WebPort&gt;0&lt;/WebPort&gt;</code> in config.xml and make links with <code>banwarden link</code>.</p>
+        </div>
+      </div>
     </div>
 
     <div class="view" data-panel="log" role="tabpanel" hidden>
@@ -513,6 +557,58 @@ function renderOverview(d) {
   }) : [el("div", { className: "empty", textContent: "Nothing logged yet." })]));
 }
 
+function renderRemote(d) {
+  const r = d.remote, on = r.port > 0;
+  $("tabRemoteBtn").hidden = r.session; // nothing to do here from far away
+  if (r.session && !$("tabRemoteBtn").parentNode.querySelector("[aria-selected=true]:not([hidden])")) showTab("overview");
+  $("tabRemote").textContent = on ? "on" : "";
+  $("remoteTag").className = "tag " + (on ? "on" : "");
+  $("remoteTag").textContent = on ? "On" : "Off";
+  $("remoteState").textContent = on ? "HTTPS on port " + r.port : "This page can only be opened on the server itself.";
+  $("remoteToggle").textContent = on ? "Turn off" : "Turn on remote viewing";
+  $("remoteToggle").className = on ? "" : "primary";
+  $("remoteToggle").onclick = () => post("/api/remote", { action: on ? "off" : "on" }, () => {
+    say(on ? "Remote viewing is off. All links and sessions are ended." : "Remote viewing is on. Now create a link.", "good");
+    if (on) $("remoteResult").hidden = true;
+  });
+  $("remoteRevoke").hidden = !on;
+  $("remoteOn").hidden = !on;
+  const host = $("remoteHost");
+  if (on && !host.value && document.activeElement !== host) {
+    let saved = "";
+    try { saved = localStorage.getItem("remoteHost") || ""; } catch (e) {}
+    host.value = saved || r.host || "";
+  }
+  $("remoteMode").textContent = (r.changes ? "A remote session can ban, unban and change the whitelist"
+    : "A remote session can only look, it cannot ban, unban or change the whitelist") + " (RemoteChanges in config.xml). "
+    + (r.allow && r.allow.length ? "Only these addresses can connect: " + r.allow.join(", ") + " (RemoteAllow in config.xml)."
+      : "Every address can try to connect; with a fixed address of your own, limit that with RemoteAllow in config.xml.");
+  $("remotePortHint").hidden = !r.openPort;
+  $("remotePortCmd").textContent = r.openPort || "";
+}
+
+$("remoteRevoke").onclick = () => post("/api/remote", { action: "revoke" }, () => {
+  say("All links and remote sessions are ended.", "good");
+  $("remoteResult").hidden = true;
+});
+$("remoteMake").onclick = async () => {
+  const host = $("remoteHost").value.trim().replace(/^https?:\/\//, "").replace(/[\/\s].*$/, "");
+  if (!host) { say("Enter the address or name of this server first.", "err"); $("remoteHost").focus(); return; }
+  try { localStorage.setItem("remoteHost", host); } catch (e) {}
+  const d = await post("/api/link", {}, () => {});
+  if (!d) return;
+  const name = host.includes(":") && !host.startsWith("[") ? "[" + host + "]" : host; // IPv6
+  $("remoteLink").value = "https://" + name + ":" + d.port + "/l/" + d.secret;
+  $("remotePrint").textContent = d.fingerprint;
+  $("remoteResult").hidden = false;
+  $("remoteLink").select();
+  say("Link created. It works once, within 15 minutes.", "good");
+};
+$("remoteCopy").onclick = async () => {
+  try { await navigator.clipboard.writeText($("remoteLink").value); say("Link copied.", "good"); }
+  catch (e) { $("remoteLink").select(); say("Select the link and copy it by hand.", "err"); }
+};
+
 function renderBans(d) {
   const find = $("banFilter").value.trim().toLowerCase();
   const match = b => !find || b.ip.includes(find);
@@ -583,6 +679,7 @@ function render(d) {
   banner.hidden = !d.configError;
   banner.textContent = d.configError ? "config.xml has a problem, the previous rules stay in use: " + d.configError : "";
 
+  renderRemote(d);
   renderOverview(d);
   renderBans(d);
   renderAttempts(d);
@@ -652,6 +749,7 @@ async function post(path, body, done) {
     const d = await r.json();
     if (!r.ok) { say(d.error || "Request failed.", "err"); return; }
     done();
+    return d;
   } catch (e) {
     say("The service did not answer.", "err");
   } finally {
