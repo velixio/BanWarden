@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the Debian/Ubuntu packages (amd64 and arm64) into dist/.
 #
-#   packaging/linux/build-deb.sh            # version from main.go
+#   packaging/linux/build-deb.sh            # version from cmd/banwarden/main.go
 #   packaging/linux/build-deb.sh 1.2.0
 #
 # Needs: go, dpkg-deb. Installing the package (double click, or
@@ -16,7 +16,7 @@ trap 'rm -rf "$work"' EXIT
 
 for arch in amd64 arm64; do
   bin="$root/bin/banwarden-linux-$arch"
-  (cd "$root" && CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags "-s -w" -o "$bin" .)
+  (cd "$root" && CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags "-s -w" -o "$bin" ./cmd/banwarden)
 
   pkg="$work/$arch"
   install -D -m 755 "$bin" "$pkg/usr/bin/banwarden"

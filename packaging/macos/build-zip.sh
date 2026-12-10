@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds dist/BanWarden-<version>-macos.zip on Linux or macOS.
 #
-#   packaging/macos/build-zip.sh            # version from main.go
+#   packaging/macos/build-zip.sh            # version from cmd/banwarden/main.go
 #   packaging/macos/build-zip.sh 1.2.0
 #
 # The zip holds the program for Apple silicon and Intel and two files to
@@ -20,7 +20,7 @@ mkdir "$pkg"
 
 for arch in arm64 amd64; do
   bin="$root/bin/banwarden-darwin-$arch"
-  (cd "$root" && CGO_ENABLED=0 GOOS=darwin GOARCH=$arch go build -trimpath -ldflags "-s -w" -o "$bin" .)
+  (cd "$root" && CGO_ENABLED=0 GOOS=darwin GOARCH=$arch go build -trimpath -ldflags "-s -w" -o "$bin" ./cmd/banwarden)
   install -m 755 "$bin" "$pkg/banwarden-$arch"
 done
 install -m 755 "$here/install.command" "$pkg/Install BanWarden.command"

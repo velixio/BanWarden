@@ -391,7 +391,7 @@ rules):
 
 ```
 set BANWARDEN_INTEGRATION=1
-go test -v -run Integration .
+go test -v -run Integration ./cmd/banwarden
 ```
 
 CI runs on our own self-hosted runners, see `.github/workflows/ci.yml`. Every

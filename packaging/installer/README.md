@@ -18,7 +18,7 @@ On Linux, no Windows needed:
 
 ```
 sudo apt-get install nsis wixl      # once
-packaging/installer/build.sh        # version from main.go
+packaging/installer/build.sh        # version from cmd/banwarden/main.go
 packaging/installer/build.sh 1.2.0  # or a given version
 ```
 

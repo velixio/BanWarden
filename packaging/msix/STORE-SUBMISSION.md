@@ -22,8 +22,8 @@ in this repository.
 On Windows with the Windows SDK, after the placeholders are replaced:
 
 ```
-go build -trimpath -ldflags "-s -w" -o bin\banwarden.exe .
-$env:GOARCH = "arm64"; go build -trimpath -ldflags "-s -w" -o bin\banwarden-arm64.exe .; $env:GOARCH = ""
+go build -trimpath -ldflags "-s -w" -o bin\banwarden.exe .\cmd\banwarden
+$env:GOARCH = "arm64"; go build -trimpath -ldflags "-s -w" -o bin\banwarden-arm64.exe .\cmd\banwarden; $env:GOARCH = ""
 .\packaging\msix\build-msix.ps1 -Arch x64   -Version 1.0.0.0
 .\packaging\msix\build-msix.ps1 -Arch arm64 -Version 1.0.0.0
 ```

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the EXE installer (NSIS) and the MSI (wixl) for x64 on Linux.
 #
-#   packaging/installer/build.sh            # version from main.go
+#   packaging/installer/build.sh            # version from cmd/banwarden/main.go
 #   packaging/installer/build.sh 1.2.0
 #
 # Needs: go, makensis (package nsis), wixl (package wixl).
@@ -33,7 +33,7 @@ sign() {
   echo "signed: $1"
 }
 
-(cd "$root" && GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o "$exe" .)
+(cd "$root" && GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o "$exe" ./cmd/banwarden)
 sign "$exe" # the Store wants every exe inside the installer signed too
 
 rm -f "$setup" "$msi"

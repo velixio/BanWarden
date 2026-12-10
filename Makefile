@@ -30,13 +30,13 @@ $(BUILDS): export GOOS = $(word 2,$(subst -, ,$@))
 $(BUILDS): export GOARCH = $(word 3,$(subst -, ,$@))
 
 build-windows-amd64: unlock
-	$(GOBUILD) -o $(BIN)/banwarden.exe .
+	$(GOBUILD) -o $(BIN)/banwarden.exe ./cmd/banwarden
 
 build-windows-arm64:
-	$(GOBUILD) -o $(BIN)/banwarden-arm64.exe .
+	$(GOBUILD) -o $(BIN)/banwarden-arm64.exe ./cmd/banwarden
 
 build-linux-amd64 build-linux-arm64 build-darwin-amd64 build-darwin-arm64:
-	$(GOBUILD) -o $(BIN)/banwarden-$(GOOS)-$(GOARCH) .
+	$(GOBUILD) -o $(BIN)/banwarden-$(GOOS)-$(GOARCH) ./cmd/banwarden
 
 test: fmt-check
 	go vet ./...

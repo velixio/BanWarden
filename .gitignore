@@ -1,4 +1,8 @@
 dist/
+bin/
 *.pfx
 *.cer
-bin/
+*.test
+*.test.exe
+/banwarden
+/banwarden.exe

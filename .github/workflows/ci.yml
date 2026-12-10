@@ -81,7 +81,7 @@ jobs:
       # table and deletes that table again.
       - name: Real nftables firewall (Linux)
         run: |
-          go test -c -o banwarden-linux.test .
+          go test -c -o banwarden-linux.test ./cmd/banwarden
           run="sudo -n env PATH=$PATH:/usr/sbin BANWARDEN_INTEGRATION=1"
           if sudo -n unshare -n true 2>/dev/null; then
             $run unshare -n ./banwarden-linux.test -test.v
@@ -99,7 +99,7 @@ jobs:
           mkdir -p out
           cp -r dist out/dist
           cp -r bin out/bin
-          GOOS=windows GOARCH=amd64 go test -c -o out/banwarden-integration-test.exe .
+          GOOS=windows GOARCH=amd64 go test -c -o out/banwarden-integration-test.exe ./cmd/banwarden
           cp -r packaging LICENSE-EvlWatcher out/
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
