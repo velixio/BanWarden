@@ -79,7 +79,8 @@ BanWarden turns the pf firewall on if it is off. The data folder is
 
 The service has a web page that fills the browser window like an app. It
 is live: the service sends every change to the open page (WebSocket), the
-page does not ask on a timer. It has these sections:
+page does not ask on a timer. A switch in the side bar sets light or dark
+colours (Auto follows the computer). It has these sections:
 
 - **Overview**: how many addresses are blocked, the failed logins per
   minute of the last hour as a chart, the login types, the most active

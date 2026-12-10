@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>BanWarden</title>
+<script>
+  // before the page is drawn, so that it does not flash in the wrong theme
+  try { const t = localStorage.getItem("theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}
+</script>
 <style>
   :root {
     --page: #f3f5f9; --card: #ffffff; --line: #e3e7ee; --text: #131a26; --muted: #5d6b82; --faint: #8b97aa;
@@ -14,8 +18,20 @@
     --shadow: 0 1px 2px rgba(16, 24, 39, .06);
     --mono: ui-monospace, "Cascadia Mono", SFMono-Regular, Menlo, Consolas, monospace;
   }
+  :root { color-scheme: light; }
+  /* dark: chosen with the switch in the side bar, or taken from the system when nothing is chosen */
+  :root[data-theme=dark] {
+    color-scheme: dark;
+    --page: #0b0f17; --card: #141a25; --line: #242d3d; --text: #e8ecf3; --muted: #9aa6ba; --faint: #6f7c92;
+    --accent: #338ced; --accent-soft: #15263d; --on-accent: #ffffff;
+    --bad: #ff7b7b; --bad-soft: #3a1b1f; --good: #4cc38a; --good-soft: #12301f; --warn: #f0b354; --warn-soft: #3a2a0d;
+    --hover: #1a2130; --field: #0f141d; --grid: #1e2635;
+    --side: #080b11; --side-hover: #141b28; --side-line: #1a2231;
+    --shadow: none;
+  }
   @media (prefers-color-scheme: dark) {
-    :root {
+    :root:not([data-theme]) {
+      color-scheme: dark;
       --page: #0b0f17; --card: #141a25; --line: #242d3d; --text: #e8ecf3; --muted: #9aa6ba; --faint: #6f7c92;
       --accent: #338ced; --accent-soft: #15263d; --on-accent: #ffffff;
       --bad: #ff7b7b; --bad-soft: #3a1b1f; --good: #4cc38a; --good-soft: #12301f; --warn: #f0b354; --warn-soft: #3a2a0d;
@@ -43,10 +59,15 @@
   nav button[aria-selected=true] svg { opacity: 1; }
   nav .count { margin-left: auto; min-width: 22px; text-align: center; padding: 1px 6px; border-radius: 999px; background: var(--side-hover);
                font-size: 11px; color: var(--side-text); font-variant-numeric: tabular-nums; }
+  nav .count:empty { display: none; }
   nav .count.alert { background: #b4541a; color: #fff; }
   nav button[aria-selected=true] .count { background: rgba(255, 255, 255, .22); color: #fff; }
   .sidefoot { margin-top: auto; padding: 14px 16px; border-top: 1px solid var(--side-line); display: grid; gap: 6px; font-size: 12px; color: var(--side-muted);
               overflow-wrap: anywhere; }
+  .theme { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--side-hover); margin-bottom: 6px; }
+  .theme button { flex: 1; height: 24px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--side-muted); font-size: 12px; font-weight: 600; }
+  .theme button:hover { color: #fff; border: 0; }
+  .theme button[aria-pressed=true] { background: var(--side); color: #fff; box-shadow: 0 0 0 1px var(--side-line); }
   .live { display: flex; align-items: center; gap: 8px; font-weight: 600; color: #fff; }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--side-muted); flex: none; }
   .live.ok .dot { background: #35c878; box-shadow: 0 0 0 3px rgba(53, 200, 120, .22); }
@@ -164,6 +185,8 @@
     nav .count { margin-left: 4px; }
     .sidefoot { margin: 0 0 0 auto; border: 0; padding: 0 10px; }
     .sidefoot .extra { display: none; }
+    .sidefoot { display: flex; align-items: center; gap: 10px; }
+    .theme { margin: 0; } .theme button { padding: 0 8px; }
     .top { padding: 12px 12px 8px; } .view { padding: 0 12px 12px; } .banner { margin: 0 12px 10px; }
     .split { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
   }
@@ -185,6 +208,11 @@
       <button role="tab" data-tab="log" data-sub="Everything BanWarden did, newest first" type="button"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3 3.500h10M3 6.500h10M3 9.500h7M3 12.500h5"/></svg><span>Log</span></button>
     </nav>
     <div class="sidefoot">
+      <div class="theme" role="group" aria-label="Colours">
+        <button type="button" data-theme-set="light">Light</button>
+        <button type="button" data-theme-set="dark">Dark</button>
+        <button type="button" data-theme-set="" title="Same as this computer">Auto</button>
+      </div>
       <span id="state" class="live"><span class="dot"></span><span id="stateText">Connecting</span></span>
       <span id="meta" class="extra"></span>
     </div>
@@ -308,6 +336,16 @@ function el(tag, props, ...kids) {
   for (const k of kids) n.append(k);
   return n;
 }
+
+// ---- light and dark
+const themeButtons = [...document.querySelectorAll("[data-theme-set]")];
+function setTheme(t) {
+  if (t) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme;
+  try { if (t) localStorage.setItem("theme", t); else localStorage.removeItem("theme"); } catch (e) {}
+  for (const b of themeButtons) b.setAttribute("aria-pressed", b.dataset.themeSet === t);
+}
+for (const b of themeButtons) b.onclick = () => setTheme(b.dataset.themeSet);
+setTheme(document.documentElement.dataset.theme || "");
 
 // ---- sections
 const tabs = [...document.querySelectorAll("nav [data-tab]")];
