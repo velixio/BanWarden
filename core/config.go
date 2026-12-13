@@ -71,12 +71,12 @@ type Config struct {
 	// RemoteProxy: a reverse proxy on this computer (nginx) stands in front
 	// of the remote port. The port then listens on 127.0.0.1 only and the
 	// visitor's address is taken from the X-Real-IP header of the proxy.
-	RemoteProxy bool
-	Whitelist          *Whitelist
-	WhitelistEntries   []string     // the whitelist as written in config.xml
-	Banlist            []netip.Addr // permanent bans listed in config.xml
-	Tasks              []*Task
-	Warnings           []string // rules that were skipped, with the reason
+	RemoteProxy      bool
+	Whitelist        *Whitelist
+	WhitelistEntries []string     // the whitelist as written in config.xml
+	Banlist          []netip.Addr // permanent bans listed in config.xml
+	Tasks            []*Task
+	Warnings         []string // rules that were skipped, with the reason
 
 	// The central server: other machines connect out to this one (see
 	// fleet.go in package main). 0 = this machine is no server.
