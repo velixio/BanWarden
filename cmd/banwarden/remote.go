@@ -392,6 +392,14 @@ func (rs *remoteServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		realAddress(r)
+		if r.TLS == nil {
+			// The proxy came over plain HTTP. The visitor is on HTTPS at the
+			// proxy all the same, and cookies and addresses must say so.
+			r.TLS = &tls.ConnectionState{}
+		}
+	} else if r.TLS == nil {
+		http.Error(w, "use https", http.StatusBadRequest)
+		return
 	}
 	ip, ok := clientIP(r)
 	if !ok {
@@ -536,7 +544,14 @@ func (a *app) syncRemote(ctx context.Context) {
 		TLSNextProto: map[string]func(*http.Server, *tls.Conn, http.Handler){},
 	}
 	a.remote = rs
-	go rs.srv.ServeTLS(ln, "", "")
+	if rs.proxy {
+		// the proxy may use https:// or http:// to get here
+		conf := rs.srv.TLSConfig.Clone()
+		conf.NextProtos = []string{"http/1.1"}
+		go rs.srv.Serve(newSniffListener(ln, conf))
+	} else {
+		go rs.srv.ServeTLS(ln, "", "")
+	}
 	go func(srv *http.Server) {
 		<-ctx.Done()
 		srv.Close()

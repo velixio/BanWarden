@@ -85,6 +85,16 @@ Port 7879 then listens on all addresses, but answers only that computer.
   computer only:
   `sudo ufw allow from <address of the nginx computer> to any port 7879 proto tcp`
 
+## HTTP or HTTPS between nginx and BanWarden
+
+With `RemoteProxy` set, the remote port takes plain HTTP and HTTPS alike.
+`banwarden.conf` uses `http://`: fine when nginx is on the same computer or
+on a network of your own. Visitors always reach nginx over HTTPS.
+
+If the network between the two computers is not yours, encrypt that part
+too: write `https://banwarden_remote` in both `proxy_pass` lines and add
+`proxy_ssl_verify off;` (BanWarden's certificate is self-made).
+
 ## Optional: only your own addresses
 
 To let only certain addresses reach the page at all, add inside the second

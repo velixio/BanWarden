@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/tls"
+	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -218,5 +219,41 @@ func TestMachineThroughProxy(t *testing.T) {
 	// the release is served the same way
 	if resp, err := front.Client().Get(front.URL + "/update/manifest.json"); err != nil || resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("no release yet: %v", err)
+	}
+}
+
+// Behind a proxy the remote port takes plain HTTP as well as HTTPS, and a
+// session made over plain HTTP still gets a cookie for HTTPS only.
+func TestProxyOverPlainHTTP(t *testing.T) {
+	e := newAuthEnv(t, true)
+	cert, _, _ := ensureCert(e.dir)
+	rs := &remoteServer{ui: e.ui(true), logf: e.log.logf, proxy: true}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: rs}
+	go srv.Serve(newSniffListener(ln, &tls.Config{Certificates: []tls.Certificate{cert}, NextProtos: []string{"http/1.1"}}))
+	defer srv.Close()
+	addr := ln.Addr().String()
+
+	secure := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
+	if r := send(t, secure, "GET", "https://"+addr+"/api/status", ""); r.code != http.StatusUnauthorized {
+		t.Fatalf("https on the port: %d", r.code)
+	}
+	plain := &http.Client{}
+	if r := send(t, plain, "GET", "http://"+addr+"/api/status", ""); r.code != http.StatusUnauthorized {
+		t.Fatalf("http on the port: %d", r.code)
+	}
+	r := send(t, plain, "POST", "http://"+addr+"/api/login", loginBody(testPassword, e.code()))
+	if r.code != 200 || r.cookie == nil || !r.cookie.Secure {
+		t.Fatalf("sign in over plain HTTP from the proxy: %d %+v", r.code, r.cookie)
+	}
+	// without a proxy the handler never answers plain HTTP
+	direct := &remoteServer{ui: e.ui(true), logf: e.log.logf}
+	w := httptest.NewRecorder()
+	direct.ServeHTTP(w, httptest.NewRequest("GET", "/api/status", nil))
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("plain HTTP without a proxy: %d", w.Code)
 	}
 }
