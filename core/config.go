@@ -68,10 +68,14 @@ type Config struct {
 	RemoteAllow        *Whitelist // nil = every address may try
 	RemoteAllowEntries []string
 	RemoteChanges      bool // false = remote sessions can only look
-	// RemoteProxy: a reverse proxy on this computer (nginx) stands in front
-	// of the remote port. The port then listens on 127.0.0.1 only and the
-	// visitor's address is taken from the X-Real-IP header of the proxy.
+	// RemoteProxy: a reverse proxy (nginx) stands in front of the remote
+	// port. Only the proxy can connect then, and the visitor's address is
+	// taken from the X-Real-IP header of the proxy. With "true" the proxy
+	// is on this computer and the port listens on 127.0.0.1 only. With
+	// addresses in RemoteProxyFrom the proxy is another computer: the port
+	// listens everywhere but answers only those addresses.
 	RemoteProxy      bool
+	RemoteProxyFrom  []netip.Addr
 	Whitelist        *Whitelist
 	WhitelistEntries []string     // the whitelist as written in config.xml
 	Banlist          []netip.Addr // permanent bans listed in config.xml
@@ -160,7 +164,26 @@ func ParseConfig(data []byte) (*Config, error) {
 		c.RemotePort = 0
 	}
 	c.RemoteChanges = strings.EqualFold(strings.TrimSpace(x.Global.RemoteChanges), "true")
-	c.RemoteProxy = strings.EqualFold(strings.TrimSpace(x.Global.RemoteProxy), "true")
+	switch v := strings.ToLower(strings.TrimSpace(x.Global.RemoteProxy)); v {
+	case "", "false":
+	case "true":
+		c.RemoteProxy = true
+	default:
+		for _, s := range strings.Split(v, ";") {
+			if s = strings.TrimSpace(s); s == "" {
+				continue
+			}
+			ip, err := netip.ParseAddr(s)
+			if err != nil {
+				// a typing mistake must not leave the port open for everybody
+				c.Warnings = append(c.Warnings, "RemoteProxy: "+s+" is not an IP address, remote viewing is off")
+				c.RemotePort = 0
+				break
+			}
+			c.RemoteProxyFrom = append(c.RemoteProxyFrom, ip.Unmap().WithZone(""))
+		}
+		c.RemoteProxy = len(c.RemoteProxyFrom) > 0
+	}
 	for _, p := range strings.Split(x.Global.RemoteAllow, ";") {
 		if p = strings.TrimSpace(p); p != "" {
 			c.RemoteAllowEntries = append(c.RemoteAllowEntries, p)

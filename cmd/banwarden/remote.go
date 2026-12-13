@@ -22,6 +22,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -347,11 +348,12 @@ func (a *remoteAuth) validHash(h string, now time.Time) bool {
 // ---- the HTTPS server
 
 type remoteServer struct {
-	ui    *webUI // the same pages and sessions (ui.auth) as the local web UI
-	allow *core.Whitelist
-	proxy bool // behind a reverse proxy on this computer, see realAddress
-	logf  func(string, ...any)
-	srv   *http.Server
+	ui        *webUI // the same pages and sessions (ui.auth) as the local web UI
+	allow     *core.Whitelist
+	proxy     bool         // behind a reverse proxy, see realAddress
+	proxyFrom []netip.Addr // the proxy is one of these other computers
+	logf      func(string, ...any)
+	srv       *http.Server
 
 	once   sync.Once
 	routes http.Handler
@@ -383,6 +385,12 @@ const brandIcon = `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path
 func (rs *remoteServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rs.once.Do(func() { rs.routes = rs.ui.routes() })
 	if rs.proxy {
+		// only the proxy may connect, and only it is believed
+		peer, ok := clientIP(r)
+		if !ok || !(peer.IsLoopback() || slices.Contains(rs.proxyFrom, peer)) {
+			http.Error(w, "use the address of the proxy", http.StatusForbidden)
+			return
+		}
 		realAddress(r)
 	}
 	ip, ok := clientIP(r)
@@ -405,18 +413,13 @@ func (rs *remoteServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rs.ui.gate(w, r, rs.routes)
 }
 
-// realAddress is for a remote port behind a reverse proxy on this
-// computer: every connection then comes from 127.0.0.1, and the allow
-// list, the bans for wrong logins and the log would all see the proxy
-// instead of the visitor. The proxy puts the visitor's address into
-// X-Real-IP. The header is believed only on a connection from this
-// computer; the port does not listen anywhere else in this mode, and only
-// when <RemoteProxy> is on, because anybody can send such a header.
+// realAddress is for a remote port behind a reverse proxy: every
+// connection then comes from the proxy, and the allow list, the bans for
+// wrong logins and the log would all see the proxy instead of the visitor.
+// The proxy puts the visitor's address into X-Real-IP. The caller has
+// checked that the connection comes from the proxy; nobody else is
+// believed, because anybody can send such a header.
 func realAddress(r *http.Request) {
-	peer, ok := clientIP(r)
-	if !ok || !peer.IsLoopback() {
-		return
-	}
 	ip, err := netip.ParseAddr(strings.TrimSpace(r.Header.Get("X-Real-IP")))
 	if err != nil {
 		return
@@ -471,7 +474,7 @@ func (rs *remoteServer) openLink(w http.ResponseWriter, r *http.Request, ip neti
 func (a *app) syncRemote(ctx context.Context) {
 	want := ""
 	if a.cfg.RemotePort != 0 {
-		want = fmt.Sprint(a.cfg.RemotePort, a.cfg.RemoteAllowEntries, a.cfg.RemoteChanges, a.cfg.RemoteProxy)
+		want = fmt.Sprint(a.cfg.RemotePort, a.cfg.RemoteAllowEntries, a.cfg.RemoteChanges, a.cfg.RemoteProxy, a.cfg.RemoteProxyFrom)
 	}
 	if want == a.remoteKey {
 		return
@@ -491,7 +494,7 @@ func (a *app) syncRemote(ctx context.Context) {
 		return
 	}
 	listen := ":" + strconv.Itoa(a.cfg.RemotePort)
-	if a.cfg.RemoteProxy {
+	if a.cfg.RemoteProxy && len(a.cfg.RemoteProxyFrom) == 0 {
 		listen = "127.0.0.1" + listen // only the proxy on this computer can reach it
 	}
 	ln, err := net.Listen("tcp", listen)
@@ -503,8 +506,8 @@ func (a *app) syncRemote(ctx context.Context) {
 		ui: &webUI{dir: a.dir, port: a.cfg.RemotePort, wake: a.wakeUp, attempts: a.attempts, done: ctx.Done(), hub: a.hub,
 			remote: true, viewOnly: !a.cfg.RemoteChanges, fleet: a.fleet, agent: a.agent, auth: a.auth, logf: a.logf},
 		allow: a.cfg.RemoteAllow,
-		proxy: a.cfg.RemoteProxy,
-		logf:  a.logf,
+		proxy: a.cfg.RemoteProxy, proxyFrom: a.cfg.RemoteProxyFrom,
+		logf: a.logf,
 	}
 	rs.srv = &http.Server{
 		Handler:           rs,

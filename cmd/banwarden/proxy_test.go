@@ -6,6 +6,7 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/http/httputil"
+	"net/netip"
 	"net/url"
 	"strings"
 	"testing"
@@ -14,9 +15,9 @@ import (
 )
 
 func TestRealAddress(t *testing.T) {
-	req := func(peer, header string) string {
+	req := func(header string) string {
 		r := httptest.NewRequest("GET", "/", nil)
-		r.RemoteAddr = peer
+		r.RemoteAddr = "127.0.0.1:5000"
 		if header != "" {
 			r.Header.Set("X-Real-IP", header)
 		}
@@ -24,20 +25,61 @@ func TestRealAddress(t *testing.T) {
 		ip, _ := clientIP(r)
 		return ip.String()
 	}
-	if got := req("127.0.0.1:5000", "203.0.113.9"); got != "203.0.113.9" {
-		t.Fatalf("header from the proxy on this computer: %s", got)
+	if got := req("203.0.113.9"); got != "203.0.113.9" {
+		t.Fatalf("header from the proxy: %s", got)
 	}
-	if got := req("[::1]:5000", "2001:db8::9"); got != "2001:db8::9" {
+	if got := req("2001:db8::9"); got != "2001:db8::9" {
 		t.Fatalf("IPv6: %s", got)
 	}
-	// a visitor that reaches the port directly cannot pretend to be somebody else
-	if got := req("198.51.100.1:5000", "203.0.113.9"); got != "198.51.100.1" {
-		t.Fatalf("header from somewhere else must be ignored: %s", got)
-	}
 	for _, bad := range []string{"", "not an address", "203.0.113.9, 10.0.0.1"} {
-		if got := req("127.0.0.1:5000", bad); got != "127.0.0.1" {
+		if got := req(bad); got != "127.0.0.1" {
 			t.Fatalf("header %q: %s", bad, got)
 		}
+	}
+}
+
+// In proxy mode only the proxy can connect: a visitor that reaches the port
+// directly is refused and cannot pretend to be somebody else.
+func TestOnlyTheProxyConnects(t *testing.T) {
+	e := newAuthEnv(t, true)
+	rs := &remoteServer{ui: e.ui(true), logf: e.log.logf, proxy: true, proxyFrom: []netip.Addr{netip.MustParseAddr("192.168.0.200")}}
+	code := func(peer string) int {
+		r := httptest.NewRequest("GET", "/", nil)
+		r.RemoteAddr = peer
+		r.Header.Set("X-Real-IP", "203.0.113.9")
+		w := httptest.NewRecorder()
+		rs.ServeHTTP(w, r)
+		return w.Code
+	}
+	if c := code("198.51.100.1:5000"); c != http.StatusForbidden {
+		t.Fatalf("somebody else: %d", c)
+	}
+	for _, proxy := range []string{"192.168.0.200:5000", "127.0.0.1:5000"} {
+		if c := code(proxy); c != http.StatusUnauthorized { // reaches the sign-in page
+			t.Fatalf("the proxy %s: %d", proxy, c)
+		}
+	}
+
+	cfg := func(v string) *core.Config {
+		data, _ := core.SetGlobalValue(defaultConfig(), "RemoteProxy", v)
+		data, _ = core.SetGlobalValue(data, "RemotePort", "7879")
+		c, err := core.ParseConfig(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	if c := cfg("true"); !c.RemoteProxy || len(c.RemoteProxyFrom) != 0 || c.RemotePort != 7879 {
+		t.Fatalf("true: %+v", c.RemoteProxyFrom)
+	}
+	if c := cfg("192.168.0.200; 10.0.0.5"); !c.RemoteProxy || len(c.RemoteProxyFrom) != 2 {
+		t.Fatalf("addresses: %+v", c.RemoteProxyFrom)
+	}
+	if c := cfg("false"); c.RemoteProxy {
+		t.Fatal("false must be off")
+	}
+	if c := cfg("192.168.0.2oo"); c.RemotePort != 0 || len(c.Warnings) == 0 {
+		t.Fatal("a mistyped proxy address must turn remote viewing off, not open it")
 	}
 }
 

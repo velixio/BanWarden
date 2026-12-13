@@ -64,6 +64,24 @@ There is one file, `banwarden.conf`. It goes to
 
 5. Open `https://banwarden.example.com` and sign in.
 
+## nginx on another computer
+
+If nginx runs on another computer than BanWarden (for example nginx on
+`192.168.0.200`, BanWarden on `192.168.0.155`):
+
+- In BanWarden's `config.xml`, write the address of the nginx computer
+  instead of `true`:
+
+  ```xml
+  <RemoteProxy>192.168.0.200</RemoteProxy>
+  ```
+
+  Port 7879 then listens on all addresses, but answers only that computer.
+- In `banwarden.conf`, point the `upstream` block at BanWarden:
+  `server 192.168.0.155:7879;`
+- If a firewall runs on the BanWarden computer, open 7879 for the nginx
+  computer only: `sudo ufw allow from 192.168.0.200 to any port 7879 proto tcp`
+
 ## Optional: only your own addresses
 
 To let only certain addresses reach the page at all, add inside the second
