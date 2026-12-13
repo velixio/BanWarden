@@ -543,6 +543,9 @@ func (a *app) syncRemote(ctx context.Context) {
 // setRemotePort writes <RemotePort> to config.xml (0 = off). The running
 // service reloads the file at its next check.
 func setRemotePort(dir string, port int) error {
+	if err := envOwned(dir, "RemotePort"); err != nil {
+		return err
+	}
 	path := filepath.Join(dir, "config.xml")
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {

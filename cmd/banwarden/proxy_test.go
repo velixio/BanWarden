@@ -8,6 +8,8 @@ import (
 	"net/http/httputil"
 	"net/netip"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -42,7 +44,7 @@ func TestRealAddress(t *testing.T) {
 // directly is refused and cannot pretend to be somebody else.
 func TestOnlyTheProxyConnects(t *testing.T) {
 	e := newAuthEnv(t, true)
-	rs := &remoteServer{ui: e.ui(true), logf: e.log.logf, proxy: true, proxyFrom: []netip.Addr{netip.MustParseAddr("192.168.0.200")}}
+	rs := &remoteServer{ui: e.ui(true), logf: e.log.logf, proxy: true, proxyFrom: []netip.Addr{netip.MustParseAddr("10.0.0.9")}}
 	code := func(peer string) int {
 		r := httptest.NewRequest("GET", "/", nil)
 		r.RemoteAddr = peer
@@ -54,7 +56,7 @@ func TestOnlyTheProxyConnects(t *testing.T) {
 	if c := code("198.51.100.1:5000"); c != http.StatusForbidden {
 		t.Fatalf("somebody else: %d", c)
 	}
-	for _, proxy := range []string{"192.168.0.200:5000", "127.0.0.1:5000"} {
+	for _, proxy := range []string{"10.0.0.9:5000", "127.0.0.1:5000"} {
 		if c := code(proxy); c != http.StatusUnauthorized { // reaches the sign-in page
 			t.Fatalf("the proxy %s: %d", proxy, c)
 		}
@@ -72,7 +74,7 @@ func TestOnlyTheProxyConnects(t *testing.T) {
 	if c := cfg("true"); !c.RemoteProxy || len(c.RemoteProxyFrom) != 0 || c.RemotePort != 7879 {
 		t.Fatalf("true: %+v", c.RemoteProxyFrom)
 	}
-	if c := cfg("192.168.0.200; 10.0.0.5"); !c.RemoteProxy || len(c.RemoteProxyFrom) != 2 {
+	if c := cfg("10.0.0.9; 10.0.0.5"); !c.RemoteProxy || len(c.RemoteProxyFrom) != 2 {
 		t.Fatalf("addresses: %+v", c.RemoteProxyFrom)
 	}
 	if c := cfg("false"); c.RemoteProxy {
@@ -143,5 +145,17 @@ func TestBehindProxy(t *testing.T) {
 	visitor = "198.51.100.7"
 	if r := send(t, client, "GET", front.URL+"/api/status", ""); r.code != 200 {
 		t.Fatalf("visitor on the allow list: %d", r.code)
+	}
+}
+
+// A setting that the .env file decides is not written to config.xml.
+func TestEnvOwnedSetting(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, core.EnvFile), []byte("BANWARDEN_REMOTE_PORT=7879\n"), 0o644)
+	if err := setRemotePort(dir, 0); err == nil || !strings.Contains(err.Error(), "BANWARDEN_REMOTE_PORT") {
+		t.Fatalf("setRemotePort: %v", err)
+	}
+	if err := setGlobal(dir, "ServerPort", "7880"); err != nil {
+		t.Fatalf("a setting that is not in .env: %v", err)
 	}
 }

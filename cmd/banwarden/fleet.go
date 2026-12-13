@@ -901,7 +901,26 @@ func (a *app) syncServer(ctx context.Context) {
 
 // setGlobal writes one value of the Global part of config.xml. The running
 // service reloads the file at its next check.
+// envOwned reports a setting that the .env file decides: writing it to
+// config.xml would change nothing.
+func envOwned(dir, name string) error {
+	raw, err := os.ReadFile(filepath.Join(dir, core.EnvFile))
+	if err != nil {
+		return nil
+	}
+	env, _ := core.ParseEnv(raw)
+	if k := core.EnvName(name); k != "" {
+		if _, ok := env[k]; ok {
+			return fmt.Errorf("%s is set in %s (%s), change it there", name, filepath.Join(dir, core.EnvFile), k)
+		}
+	}
+	return nil
+}
+
 func setGlobal(dir, name, value string) error {
+	if err := envOwned(dir, name); err != nil {
+		return err
+	}
 	path := filepath.Join(dir, "config.xml")
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {

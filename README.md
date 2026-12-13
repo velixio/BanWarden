@@ -333,6 +333,25 @@ in `config.xml` (entries separated by `;`). An address that is banned when
 you whitelist it is unbanned. **Add your own public IP address
 before you install on a remote server, so that you cannot lock yourself out.**
 
+## Settings in a .env file
+
+Settings that belong to one computer (a port, the address of a proxy) can go
+in a file named `.env` in the data folder, next to `config.xml`. A value there
+replaces the same setting in `config.xml`:
+
+```
+BANWARDEN_REMOTE_PORT=7879
+BANWARDEN_REMOTE_PROXY=10.0.0.9
+```
+
+Names: `BANWARDEN_CHECK_INTERVAL`, `BANWARDEN_WEB_PORT`,
+`BANWARDEN_REMOTE_PORT`, `BANWARDEN_REMOTE_ALLOW`, `BANWARDEN_REMOTE_CHANGES`,
+`BANWARDEN_REMOTE_PROXY`, `BANWARDEN_SERVER_PORT`, `BANWARDEN_SERVER_CHANGES`,
+`BANWARDEN_DEV_MODE`. `deploy/.env.example` explains each. The service reads a
+change at its next check. A setting that is in `.env` cannot be changed with a
+command or in the web UI (`banwarden remote off` says so): change the file.
+Only the file is read, not the environment of the shell.
+
 ## How banning works
 
 Each rule counts matching events per IP address. The default is 5 failed attempts

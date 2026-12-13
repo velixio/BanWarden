@@ -169,6 +169,7 @@ type app struct {
 
 	cfg    *core.Config
 	cfgMod time.Time
+	envMod time.Time // of the .env file, zero when there is none
 	eng    *core.Engine
 	fw     firewall
 
@@ -246,6 +247,7 @@ func (a *app) loadConfig() error {
 	}
 	cfg, err := core.LoadConfig(p)
 	a.cfgMod = st.ModTime() // remember also on failure, so a broken file is reported once
+	a.envMod = modTime(a.path(core.EnvFile))
 	if err != nil {
 		return err
 	}
@@ -339,9 +341,9 @@ func (a *app) runCycle(now time.Time) {
 	first := a.cycle == 0
 	a.cycle++
 
-	if st, err := os.Stat(a.path("config.xml")); err == nil && !st.ModTime().Equal(a.cfgMod) {
+	if st, err := os.Stat(a.path("config.xml")); err == nil && (!st.ModTime().Equal(a.cfgMod) || !modTime(a.path(core.EnvFile)).Equal(a.envMod)) {
 		if err := a.loadConfig(); err != nil {
-			a.logf("config.xml changed but is invalid, keeping the previous rules: %v", err)
+			a.logf("config.xml or .env changed but is invalid, keeping the previous settings: %v", err)
 		} else {
 			a.eng.ImportConfigBans(a.cfg.Banlist, now)
 			a.syncRemote(a.stop)
@@ -639,4 +641,13 @@ func scan(minutes int) error {
 	fmt.Fprintf(out, "\nSummary: %d address(es) reached a ban limit in the last %d minutes.\n", totalWouldBan, minutes)
 	scanNote(out, cache, cacheErr)
 	return nil
+}
+
+// modTime returns when a file was last changed, the zero time if it is missing.
+func modTime(path string) time.Time {
+	st, err := os.Stat(path)
+	if err != nil {
+		return time.Time{}
+	}
+	return st.ModTime()
 }

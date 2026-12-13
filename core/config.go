@@ -7,7 +7,6 @@ import (
 	"encoding/xml"
 	"fmt"
 	"net/netip"
-	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -80,7 +79,8 @@ type Config struct {
 	WhitelistEntries []string     // the whitelist as written in config.xml
 	Banlist          []netip.Addr // permanent bans listed in config.xml
 	Tasks            []*Task
-	Warnings         []string // rules that were skipped, with the reason
+	Warnings         []string          // rules that were skipped, with the reason
+	EnvSet           map[string]string // Global settings taken from the .env file
 
 	// The central server: other machines connect out to this one (see
 	// fleet.go in package main). 0 = this machine is no server.
@@ -125,15 +125,6 @@ type xmlTask struct {
 	EventPath     string   `xml:"EventPath"`
 	Boosters      []string `xml:"RegexBoosters>Booster"`
 	Regex         string   `xml:"Regex"`
-}
-
-// LoadConfig reads and parses a config.xml file.
-func LoadConfig(path string) (*Config, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	return ParseConfig(data)
 }
 
 // ParseConfig parses config.xml content. A broken rule does not fail the

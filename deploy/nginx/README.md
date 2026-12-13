@@ -66,21 +66,24 @@ There is one file, `banwarden.conf`. It goes to
 
 ## nginx on another computer
 
-If nginx runs on another computer than BanWarden (for example nginx on
-`192.168.0.200`, BanWarden on `192.168.0.155`):
+If nginx runs on another computer than BanWarden, the address of the nginx
+computer is a setting of that one installation, so it goes in the `.env` file
+of BanWarden's data folder (`/var/lib/banwarden/.env` on Linux), not in the
+code or the shared `config.xml`:
 
-- In BanWarden's `config.xml`, write the address of the nginx computer
-  instead of `true`:
+```
+BANWARDEN_REMOTE_PORT=7879
+BANWARDEN_REMOTE_PROXY=<address of the nginx computer>
+```
 
-  ```xml
-  <RemoteProxy>192.168.0.200</RemoteProxy>
-  ```
+Port 7879 then listens on all addresses, but answers only that computer.
+[`../.env.example`](../.env.example) lists every name.
 
-  Port 7879 then listens on all addresses, but answers only that computer.
 - In `banwarden.conf`, point the `upstream` block at BanWarden:
-  `server 192.168.0.155:7879;`
+  `server <address of the BanWarden computer>:7879;`
 - If a firewall runs on the BanWarden computer, open 7879 for the nginx
-  computer only: `sudo ufw allow from 192.168.0.200 to any port 7879 proto tcp`
+  computer only:
+  `sudo ufw allow from <address of the nginx computer> to any port 7879 proto tcp`
 
 ## Optional: only your own addresses
 
