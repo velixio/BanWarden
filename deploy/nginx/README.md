@@ -6,7 +6,10 @@ that browsers trust. Without nginx, remote viewing still works: BanWarden
 then serves HTTPS itself on port 7879 with its own certificate, and the
 browser warns once.
 
-You need: a Linux server with nginx 1.25.1 or newer, a DNS name that points
+The file has no comments; everything about it is explained here.
+
+You need: a Linux server with nginx 1.25.1 or newer (on older versions
+remove the line `http2 on;` and write `listen 443 ssl http2;`), a DNS name that points
 to it, ports 80 and 443 open, and BanWarden installed on the same server.
 
 ## File
@@ -56,7 +59,20 @@ There is one file, `banwarden.conf`. It goes to
 
 5. Open `https://banwarden.example.com` and sign in.
 
+## Optional: only your own addresses
+
+To let only certain addresses reach the page at all, add inside the second
+`server { }` block:
+
+```nginx
+allow 203.0.113.5;
+deny  all;
+```
+
 ## What must not be changed
+
+- **No `proxy_set_header` inside a `location`**: nginx would then drop the
+  four headers set in the `server` block for that location.
 
 - **`proxy_set_header Host $host`**: BanWarden compares the name with the
   page's origin. With another value the page loads but stays on
