@@ -8,9 +8,14 @@ browser warns once.
 
 The file has no comments; everything about it is explained here.
 
-You need: a Linux server with nginx 1.25.1 or newer (on older versions
-remove the line `http2 on;` and write `listen 443 ssl http2;`), a DNS name that points
-to it, ports 80 and 443 open, and BanWarden installed on the same server.
+You need: a Linux server with nginx 1.29.7 or newer (the file was written
+for 1.31), a DNS name that points to it, ports 80 and 443 open, and
+BanWarden installed on the same server.
+
+The file relies on what nginx does by itself since 1.29.7: HTTP/1.1 and
+kept-open connections to BanWarden, and TLS 1.2 and 1.3 only. On an older
+nginx add `keepalive 4;` to the `upstream` block and
+`proxy_http_version 1.1;` to the second `server` block.
 
 ## File
 
@@ -116,7 +121,7 @@ the direct port if you can.
 
 ## Not tested
 
-The file was written without an nginx at hand: `nginx -t` has not been
-run on it. BanWarden's side (the `RemoteProxy` setting, sign-in, the live
+The file was written from the nginx documentation and change list, without
+an nginx at hand: run `sudo nginx -t` after you install it. BanWarden's side (the `RemoteProxy` setting, sign-in, the live
 connection and the visitor's address through a reverse proxy) is covered by
 the test `TestBehindProxy`.
