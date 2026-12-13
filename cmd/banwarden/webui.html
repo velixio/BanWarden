@@ -101,6 +101,17 @@
   dialog input[type=text] { width: 100%; height: 36px; font-family: var(--mono); font-size: 15px; letter-spacing: 0.08em; }
   dialog .err { color: var(--bad); font-weight: 600; }
   dialog .buttons { display: flex; justify-content: flex-end; gap: 8px; }
+  .qrbox { display: grid; place-items: center; margin: 10px 0; }
+  .qrbox canvas { width: 200px; height: 200px; background: #fff; border: 1px solid var(--line); border-radius: 8px; image-rendering: pixelated; }
+  .keyline { display: flex; gap: 8px; align-items: center; margin: 8px 0 12px; }
+  .keyline span { flex: 1; font-family: var(--mono); font-weight: 600; font-size: 13px; padding: 7px 10px; border: 1px dashed var(--line); border-radius: 8px; user-select: all; overflow-wrap: anywhere; }
+  .codelist { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; margin-top: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; font-family: var(--mono); font-size: 14px; user-select: all; }
+  .acctgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-top: 8px; }
+  .acctgrid > div { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: grid; gap: 6px; align-content: start; }
+  .acctgrid h3 { margin: 0; font-size: 13px; font-weight: 650; }
+  .acctgrid input, .steps input[type=password] { width: 100%; max-width: 340px; }
+  .acctgrid button { justify-self: start; }
+  .linkbutton { display: inline-block; padding: 7px 14px; border-radius: 8px; background: var(--accent); color: var(--on-accent, #fff); font-weight: 600; text-decoration: none; }
   .top .where { align-self: center; flex: none; padding: 2px 10px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-weight: 650; font-size: 12px; }
   .view { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0 20px 14px; gap: 12px; }
   .view.flow { overflow: auto; display: block; }
@@ -170,10 +181,10 @@
   .ip { font-family: var(--mono); font-size: 12.5px; }
   .empty { padding: 28px 14px; color: var(--muted); white-space: normal; text-align: center; }
   form { display: contents; }
-  input[type=text], select { height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px;
+  input[type=text], input[type=password], select { height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px;
                      background: var(--field); color: var(--text); font: inherit; }
   input[type=text] { width: 250px; max-width: 100%; }
-  input[type=text]:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: var(--accent); }
+  input[type=text]:focus, input[type=password]:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: var(--accent); }
   button { height: 30px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card);
            color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
   button:hover { border-color: var(--faint); }
@@ -255,6 +266,7 @@
       <button role="tab" data-tab="rules" data-sub="What counts as an attack. Edit the rules in config.xml, it is reloaded when saved" type="button"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/><circle cx="5.5" cy="4" r="1.6" fill="var(--side)"/><circle cx="10.5" cy="8" r="1.6" fill="var(--side)"/><circle cx="6.5" cy="12" r="1.6" fill="var(--side)"/></svg><span>Rules</span><span id="tabRules" class="count"></span></button>
       <button id="tabMachinesBtn" role="tab" data-tab="machines" data-sub="Other machines that connect to this one, all in one place" type="button"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2" width="12" height="4.5" rx="1.2"/><rect x="2" y="9.5" width="12" height="4.5" rx="1.2"/><path d="M4.8 4.25h.01M4.8 11.75h.01" stroke-width="2" stroke-linecap="round"/></svg><span>Machines</span><span id="tabMachines" class="count"></span></button>
       <button id="tabRemoteBtn" role="tab" data-tab="remote" data-sub="Open this page from another computer" type="button"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M2 8h12M8 2c2 1.7 2 10.3 0 12M8 2c-2 1.7-2 10.3 0 12"/></svg><span>Remote</span><span id="tabRemote" class="count"></span></button>
+      <button id="tabAccountBtn" role="tab" data-tab="account" data-sub="The admin login of this computer: password and authenticator app" type="button"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="5.500" r="2.700"/><path d="M2.800 13.500c.6-2.400 2.700-3.800 5.200-3.800s4.600 1.400 5.200 3.800"/></svg><span>Account</span></button>
       <button role="tab" data-tab="log" data-sub="Everything BanWarden did, newest first" type="button"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3 3.500h10M3 6.500h10M3 9.500h7M3 12.500h5"/></svg><span>Log</span></button>
     </nav>
     <div class="sidefoot">
@@ -370,6 +382,40 @@
       <div class="card grow"><div class="scroll"><table id="rules"></table></div></div>
     </div>
 
+    <div class="view flow" data-panel="account" role="tabpanel" hidden>
+      <div id="acctNone" class="card" style="margin-bottom:12px" hidden>
+        <div class="bar"><h2>No admin login yet</h2></div>
+        <div class="pad notes">
+          <p>With an admin login the web UI asks for a password and a code of an authenticator app on your phone (two-factor authentication), on this computer and from far away.</p>
+          <p>You set the password here, scan a QR code with the app and get recovery codes.</p>
+          <p><a id="acctSetup" class="linkbutton" href="/setup">Set up the admin login</a></p>
+        </div>
+      </div>
+      <div id="acctHave" hidden>
+        <div class="card" style="margin-bottom:12px">
+          <div class="bar"><h2>Admin login</h2><span class="spacer"></span><span class="tag on">Password and authenticator app</span></div>
+          <div class="pad steps">
+            <div><b>1</b><div>Every change here wants your current password, and a code of the app if the last one is older than 5 minutes.<br>
+              <input id="acctPw" type="password" autocomplete="current-password" placeholder="Current password" aria-label="Current password"></div></div>
+            <div><b>2</b><div>Choose what to change.
+              <div class="acctgrid">
+                <div><h3>Password</h3>
+                  <input id="acctNew1" type="password" autocomplete="new-password" placeholder="New password, at least 12 characters" aria-label="New password">
+                  <input id="acctNew2" type="password" autocomplete="new-password" placeholder="The new password again" aria-label="The new password again">
+                  <button id="acctPwGo" class="primary" type="button">Change password</button>
+                  <p class="muted">Ends every session; you sign in again.</p></div>
+                <div><h3>Authenticator app</h3>
+                  <p class="muted">New phone or new app: shows a new QR code and key. The old entry and the old recovery codes stop working.</p>
+                  <button id="acct2faGo" type="button">Set up a new app</button></div>
+                <div><h3>Recovery codes</h3>
+                  <p class="muted">Eight new codes for when the phone is not at hand. The old ones stop working.</p>
+                  <button id="acctRecGo" type="button">Make new recovery codes</button></div>
+              </div></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <div class="view flow" data-panel="remote" role="tabpanel" hidden>
       <div id="managed" class="card" style="margin-bottom:12px" hidden>
         <div class="bar"><h2>Managed by a server</h2><span class="spacer"></span><span id="managedTag" class="tag"></span></div>
@@ -410,7 +456,7 @@
           <p id="remoteSafeLogin" hidden>Remote viewing is a second door, separate from this local page. It is always HTTPS and asks for the admin password and a code of your authenticator app. An address that tries wrong passwords or codes is banned.</p>
           <p id="remoteMode"></p>
           <p id="remotePortHint" hidden>The port must be open in the firewall of this server and of your provider: <code id="remotePortCmd"></code></p>
-          <p id="localNoLogin">This local page has no login. Everybody who can use a browser on this server can make a link here. If other people have accounts on this server, set up the admin login with <code>banwarden admin setup</code>, or turn the local page off with <code>&lt;WebPort&gt;0&lt;/WebPort&gt;</code> in config.xml and make links with <code>banwarden link</code>.</p>
+          <p id="localNoLogin">This local page has no login. Everybody who can use a browser on this server can make a link here. If other people have accounts on this server, set up the admin login under <a href="#account">Account</a>, or turn the local page off with <code>&lt;WebPort&gt;0&lt;/WebPort&gt;</code> in config.xml and make links with <code>banwarden link</code>.</p>
         </div>
       </div>
     </div>
@@ -467,6 +513,25 @@
   </div>
 </div>
 
+<dialog id="secretDialog" aria-labelledby="secretTitle">
+  <form id="secretForm">
+    <h2 id="secretTitle">Add it to your authenticator app</h2>
+    <div id="secretScan">
+      <p>Scan the QR code with the app:</p>
+      <div class="qrbox"><canvas id="secretQR" width="200" height="200" role="img" aria-label="QR code for the authenticator app"></canvas></div>
+      <p>No camera? Choose "enter a setup key" in the app (time based) and type this key:</p>
+      <div class="keyline"><span id="secretKey"></span><button id="secretCopy" type="button">Copy</button></div>
+      <input id="secretCode" type="text" inputmode="numeric" autocomplete="one-time-code" spellcheck="false" maxlength="10" placeholder="Code shown in the app now" aria-label="Code shown in the app now">
+    </div>
+    <div id="secretCodes" hidden>
+      <p>Each recovery code works once instead of a code of the app. Write them down and keep them in a safe place. They are not shown again.</p>
+      <div id="secretList" class="codelist"></div>
+    </div>
+    <span id="secretErr" class="err" role="alert" hidden></span>
+    <div class="buttons"><button id="secretCancel" type="button">Cancel</button><button id="secretCopyCodes" type="button" hidden>Copy</button><button id="secretOK" class="primary" type="submit">Confirm</button></div>
+  </form>
+</dialog>
+
 <dialog id="codeDialog" aria-labelledby="codeTitle">
   <form id="codeForm">
     <h2 id="codeTitle">Confirm with a code</h2>
@@ -519,6 +584,7 @@ function showTab(name) {
 const subtitle = text => last && last.machine ? text.replace("this computer", last.machine.name) : text;
 for (const t of tabs) t.onclick = () => showTab(t.dataset.tab);
 showTab(location.hash.slice(1));
+window.addEventListener("hashchange", () => showTab(location.hash.slice(1)));
 
 // ---- formatting
 function left(until, now) {
@@ -842,7 +908,9 @@ function renderFleet(d) {
   if (!host.value && document.activeElement !== host) {
     let saved = "";
     try { saved = localStorage.getItem("serverHost") || localStorage.getItem("remoteHost") || ""; } catch (e) {}
-    host.value = saved || f.host || "";
+    // a set address first, then the name this page was opened with, then the one typed before
+    const page = /^[\d.]+$|^\[|^localhost$/.test(location.hostname) ? "" : location.hostname;
+    host.value = f.address || page || saved || f.host || "";
   }
   $("fleetPortHint").hidden = !f.openPort;
   $("fleetPortCmd").textContent = f.openPort || "";
@@ -918,6 +986,9 @@ function render(d) {
   document.body.classList.toggle("farside", !!d.remote.session && !d.auth.admin);
   $("devBanner").hidden = !d.auth.devMode;
   $("account").hidden = !d.auth.admin;
+  $("tabAccountBtn").hidden = !!d.machine || (d.auth.required && !d.auth.admin);
+  $("acctNone").hidden = d.auth.required;
+  $("acctHave").hidden = !d.auth.admin;
   const shown = tabs.find(t => t.getAttribute("aria-selected") === "true");
   if (shown) $("subtitle").textContent = subtitle(shown.dataset.sub);
   $("where").hidden = !other;
@@ -1098,6 +1169,86 @@ function askCode() {
     input.focus();
   });
 }
+
+// ---- account: password, authenticator app, recovery codes
+function drawQR(canvas, rows) {
+  const n = rows.length, quiet = 4, scale = Math.max(2, Math.floor(400 / (n + 2 * quiet))), size = (n + 2 * quiet) * scale;
+  canvas.width = canvas.height = size;
+  const c = canvas.getContext("2d");
+  c.fillStyle = "#fff"; c.fillRect(0, 0, size, size);
+  c.fillStyle = "#000";
+  rows.forEach((row, y) => { for (let x = 0; x < n; x++) if (row[x] === "1") c.fillRect((x + quiet) * scale, (y + quiet) * scale, scale, scale); });
+}
+function currentPassword() {
+  const pw = $("acctPw").value;
+  if (!pw) { say("Type your current password first.", "err"); $("acctPw").focus(); }
+  return pw;
+}
+// showCodes shows recovery codes in the dialog until it is closed.
+function showCodes(codes, title, after) {
+  const dlg = $("secretDialog");
+  $("secretTitle").textContent = title;
+  $("secretScan").hidden = true; $("secretCodes").hidden = false; $("secretErr").hidden = true;
+  $("secretList").replaceChildren(...codes.map(c => el("span", { textContent: c })));
+  $("secretCancel").hidden = true; $("secretCopyCodes").hidden = false; $("secretOK").textContent = "I saved them";
+  $("secretCopyCodes").onclick = async () => { try { await navigator.clipboard.writeText(codes.join("\n")); say("Recovery codes copied.", "good"); } catch (e) { say("Select the codes and copy them by hand.", "err"); } };
+  const close = () => { $("secretForm").onsubmit = null; dlg.onclose = null; if (dlg.open) dlg.close(); after(); };
+  $("secretForm").onsubmit = ev => { ev.preventDefault(); close(); };
+  dlg.onclose = close;
+  if (!dlg.open) dlg.showModal();
+}
+$("acctPwGo").onclick = async () => {
+  const password = currentPassword(), n = $("acctNew1").value;
+  if (!password) return;
+  if (!n || n !== $("acctNew2").value) { say("The two new passwords are not the same.", "err"); return; }
+  if (await post("/api/account/password", { password, new: n }, () => {})) location.reload();
+};
+$("acctRecGo").onclick = async () => {
+  const password = currentPassword();
+  if (!password) return;
+  if (!confirm("Make new recovery codes? The old ones stop working.")) return;
+  const d = await post("/api/account/recovery", { password }, () => {});
+  if (d) showCodes(d.recovery, "New recovery codes", () => { $("acctPw").value = ""; say("New recovery codes made.", "good"); });
+};
+$("acct2faGo").onclick = async () => {
+  const password = currentPassword();
+  if (!password) return;
+  const d = await post("/api/account/2fa-start", { password }, () => {});
+  if (!d) return;
+  const dlg = $("secretDialog"), err = $("secretErr"), input = $("secretCode");
+  $("secretTitle").textContent = "Add it to your authenticator app";
+  $("secretScan").hidden = false; $("secretCodes").hidden = true; err.hidden = true;
+  $("secretCancel").hidden = false; $("secretCopyCodes").hidden = true; $("secretOK").textContent = "Confirm";
+  drawQR($("secretQR"), d.qr);
+  $("secretKey").textContent = d.key;
+  $("secretCopy").onclick = async () => { try { await navigator.clipboard.writeText(d.key.replace(/ /g, "")); say("Key copied.", "good"); } catch (e) {} };
+  input.value = "";
+  const end = () => { $("secretForm").onsubmit = null; $("secretCancel").onclick = null; dlg.onclose = null; if (dlg.open) dlg.close(); };
+  $("secretCancel").onclick = () => { end(); say("Nothing was changed.", ""); };
+  dlg.onclose = () => { end(); say("Nothing was changed.", ""); };
+  let sending = false;
+  $("secretForm").onsubmit = async ev => {
+    ev.preventDefault();
+    const code = input.value.trim();
+    if (!code || sending) return;
+    sending = true;
+    try {
+      const r = await fetch("/api/account/2fa-finish", { method: "POST", headers: { "Content-Type": "application/json", "X-BanWarden": "1" }, body: JSON.stringify({ token: d.token, code }) });
+      const a = await r.json();
+      if (r.ok) { showCodes(a.recovery, "The new app works. Keep these recovery codes", () => location.reload()); return; }
+      if (r.status === 401) { location.reload(); return; }
+      if (a.restart) { end(); say(a.error, "err"); return; }
+      err.textContent = a.error || "Wrong code."; err.hidden = false;
+      input.value = ""; input.focus();
+    } catch (e) {
+      err.textContent = "The service did not answer."; err.hidden = false;
+    } finally {
+      sending = false;
+    }
+  };
+  dlg.showModal();
+  input.focus();
+};
 
 $("signOut").onclick = async () => {
   try { await fetch("/api/logout", { method: "POST", headers: { "X-BanWarden": "1" } }); } catch (e) {}

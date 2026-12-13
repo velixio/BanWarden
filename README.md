@@ -111,23 +111,33 @@ in `config.xml` (and restart the service).
 
 The admin login protects the web UI with a password and a code of an
 authenticator app on your phone (two-factor authentication: Google
-Authenticator, Microsoft Authenticator, Aegis, 1Password and others). Set it
-up in a terminal on the computer:
+Authenticator, Microsoft Authenticator, Aegis, 1Password and others).
+
+**Set it up in the web UI**: open **Account** and choose *Set up the admin
+login* (a server without a login shows this page by itself). You type a
+password twice (at least 12 characters), scan the QR code with the app, or
+type the key shown under it, enter a code of the app to check that it works,
+and get 8 recovery codes. Write them down: each one works once instead of a
+code, for example when the phone is lost. They are not shown again.
+
+Whoever sets it up becomes the admin, so the page asks for a **setup code**
+on the remote port and on a server. It proves that the server is yours.
+Make one on the computer; it works for one hour:
 
 ```
-banwarden admin setup
+sudo banwarden admin code
 ```
 
-It asks for a password twice (at least 12 characters, not shown while you
-type), shows a key for the app, asks for a code of the app to check that it
-works, and prints 8 recovery codes. Write them down: each one works once
-instead of a code, for example when the phone is lost. They are not shown
-again. On Windows the questions appear in a new Administrator window.
+The local page of a computer that is not a server asks for no setup code.
+
+The same can be done in a terminal with `banwarden admin setup`. Later, the
+**Account** page changes the password, moves to a new app (a new QR code)
+and makes new recovery codes. Each change asks for the current password.
 
 From then on the local page and the remote viewing port both show a sign-in
 page, and one-time links are not used any more. **A server (see below)
-needs the admin login**: until it is set up, its web UI only says how to set
-it up. The machines that connect to it are not affected.
+needs the admin login**: until it is set up, its web UI shows only the setup
+page. The machines that connect to it are not affected.
 
 - A session lasts at most 12 hours, and ends after 60 minutes without use.
   An open page counts as use. **Sign out** is at the bottom of the side bar;
@@ -151,6 +161,7 @@ it up. The machines that connect to it are not affected.
 | --- | --- |
 | `banwarden admin` | Shows whether the login is set up, whether the web UI needs it, and the open sessions |
 | `banwarden admin setup` | Sets up the login, or replaces it (this ends all sessions) |
+| `banwarden admin code` | Prints a setup code for setting up the login in the web UI |
 | `banwarden admin password` | Changes the password (asks the old one and a code) |
 | `banwarden admin reset-2fa` | New key for the app and new recovery codes (asks the password) |
 | `banwarden admin signout` | Ends all sessions |
@@ -346,7 +357,8 @@ BANWARDEN_REMOTE_PROXY=10.0.0.9
 
 Names: `BANWARDEN_CHECK_INTERVAL`, `BANWARDEN_WEB_PORT`,
 `BANWARDEN_REMOTE_PORT`, `BANWARDEN_REMOTE_ALLOW`, `BANWARDEN_REMOTE_CHANGES`,
-`BANWARDEN_REMOTE_PROXY`, `BANWARDEN_SERVER_PORT`, `BANWARDEN_SERVER_CHANGES`,
+`BANWARDEN_REMOTE_PROXY`, `BANWARDEN_SERVER_PORT`, `BANWARDEN_SERVER_ADDRESS`,
+`BANWARDEN_SERVER_CHANGES`,
 `BANWARDEN_DEV_MODE`. `deploy/.env.example` explains each. The service reads a
 change at its next check. A setting that is in `.env` cannot be changed with a
 command or in the web UI (`banwarden remote off` says so): change the file.

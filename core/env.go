@@ -24,6 +24,7 @@ var envNames = map[string]string{
 	"BANWARDEN_REMOTE_CHANGES": "RemoteChanges",
 	"BANWARDEN_REMOTE_PROXY":   "RemoteProxy",
 	"BANWARDEN_SERVER_PORT":    "ServerPort",
+	"BANWARDEN_SERVER_ADDRESS": "ServerAddress",
 	"BANWARDEN_SERVER_CHANGES": "ServerChanges",
 	"BANWARDEN_DEV_MODE":       "DevMode",
 }

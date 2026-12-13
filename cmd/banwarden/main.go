@@ -75,7 +75,7 @@ func usage() string {
                     the whole command with: server invite)
   NAME leave        disconnect this machine from its server
   NAME admin        show the admin login of the web UI (a password and a code
-                    of an authenticator app). Set it up with: admin setup.
+                    of an authenticator app). Set it up in the web UI (Account), or with: admin setup.
                     admin password, admin reset-2fa, admin signout,
                     admin remove
 
@@ -271,7 +271,7 @@ func (a *app) loadConfig() error {
 	case cfg.DevMode:
 		a.logf("Development mode: no login. Do not use on a real server.")
 	case cfg.ServerPort != 0:
-		a.logf("the web UI is locked: a server needs an admin login. Set it up with: %s admin setup", exeName)
+		a.logf("the web UI is locked: a server needs an admin login. Set it up in the web UI with the code of \"%s admin code\", or with: %s admin setup", exeName, exeName)
 	}
 	return nil
 }

@@ -801,6 +801,7 @@ type webMachine struct {
 type webFleet struct {
 	Port     int          `json:"port"`
 	Host     string       `json:"host,omitempty"`     // a guess of this server's address, for the join command
+	Address  string       `json:"address,omitempty"`  // the ServerAddress setting, if set
 	OpenPort string       `json:"openPort,omitempty"` // how to open the port in the firewall
 	Self     webMachine   `json:"self"`
 	Machines []webMachine `json:"machines"`
@@ -1120,7 +1121,11 @@ func serverInvite(dir string, args []string, port int) error {
 	}
 	guessed := host == ""
 	if guessed {
-		host = ownAddress()
+		if cfg, err := core.LoadConfig(filepath.Join(dir, "config.xml")); err == nil && cfg.ServerAddress != "" {
+			host, guessed = cfg.ServerAddress, false
+		} else {
+			host = ownAddress()
+		}
 	}
 	host = strings.Trim(host, "[]")
 
@@ -1144,4 +1149,13 @@ func serverInvite(dir string, args []string, port int) error {
 	}
 	offerAdminSetup(dir)
 	return nil
+}
+
+// serverAddress is the address for join commands: the one that is set,
+// else the address of this computer.
+func serverAddress(cfg *core.Config) string {
+	if cfg.ServerAddress != "" {
+		return cfg.ServerAddress
+	}
+	return ownAddress()
 }

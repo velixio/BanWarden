@@ -72,6 +72,8 @@ type remoteAuth struct {
 	fails    []time.Time // wrong sign-ins of all addresses, for the brake
 	brakeEnd time.Time
 
+	pending pendingStore // authenticator secrets shown but not yet proved (account_web.go)
+
 	// the last config.xml that could be read: a broken file must not
 	// unlock a server
 	cfgRead    bool
@@ -338,7 +340,7 @@ func securityHeaders(w http.ResponseWriter) {
 
 func lockedPage(w http.ResponseWriter) {
 	remotePage(w, http.StatusForbidden, "Set up the admin login",
-		"This computer is a BanWarden server. Set up the admin login first: <code>"+exeName+" admin setup</code>")
+		"This computer is a BanWarden server. <a href=\"/setup\">Set up the admin login</a> first.")
 }
 
 func serveLogin(w http.ResponseWriter) {
@@ -359,6 +361,9 @@ func (ui *webUI) gate(w http.ResponseWriter, r *http.Request, next http.Handler)
 	case "/api/logout":
 		ui.logout(w, r)
 		return
+	case "/setup", "/api/setup/start", "/api/setup/finish":
+		ui.setup(w, r)
+		return
 	}
 	now := auth.now()
 	ip, _ := clientIP(r)
@@ -367,6 +372,8 @@ func (ui *webUI) gate(w http.ResponseWriter, r *http.Request, next http.Handler)
 	case m.locked:
 		if isAPI(r) {
 			writeJSON(w, http.StatusForbidden, map[string]any{"error": "This computer is a BanWarden server. Set up the admin login first: " + exeName + " admin setup", "locked": true})
+		} else if r.URL.Path == "/" && r.Method == http.MethodGet {
+			ui.serveSetup(w, http.StatusForbidden)
 		} else {
 			lockedPage(w)
 		}

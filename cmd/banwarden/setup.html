@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Set up the admin login - BanWarden</title>
+<script>
+  // the colours chosen in the web UI, before the page is drawn
+  try { const t = localStorage.getItem("theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}
+</script>
+<style>
+  :root {
+    --page: #f3f5f9; --card: #ffffff; --line: #e3e7ee; --text: #131a26; --muted: #5d6b82; --faint: #8b97aa;
+    --accent: #257de0; --on-accent: #ffffff; --bad: #c9302f; --bad-soft: #fdecec; --field: #ffffff; --grid: #edf0f5;
+    --shadow: 0 1px 2px rgba(16, 24, 39, .06);
+    color-scheme: light;
+  }
+  :root[data-theme=dark] {
+    color-scheme: dark;
+    --page: #0b0f17; --card: #141a25; --line: #242d3d; --text: #e8ecf3; --muted: #9aa6ba; --faint: #6f7c92;
+    --accent: #338ced; --bad: #ff7b7b; --bad-soft: #3a1b1f; --field: #0f141d; --grid: #1e2635; --shadow: none;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme]) {
+      color-scheme: dark;
+      --page: #0b0f17; --card: #141a25; --line: #242d3d; --text: #e8ecf3; --muted: #9aa6ba; --faint: #6f7c92;
+      --accent: #338ced; --bad: #ff7b7b; --bad-soft: #3a1b1f; --field: #0f141d; --grid: #1e2635; --shadow: none;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 20px; background: var(--page); color: var(--text);
+         font: 14px/1.5 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", sans-serif; }
+  main { width: 100%; max-width: 440px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); padding: 26px 28px 24px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 650; letter-spacing: -0.01em; margin-bottom: 18px; }
+  .brand svg { width: 26px; height: 26px; flex: none; }
+  h1 { font-size: 19px; margin: 0 0 4px; font-weight: 650; letter-spacing: -0.015em; }
+  .lead { margin: 0 0 18px; color: var(--muted); }
+  form { display: grid; gap: 14px; }
+  label { display: grid; gap: 5px; font-weight: 600; font-size: 13px; }
+  input { height: 36px; padding: 0 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--field); color: var(--text); font: inherit; width: 100%; }
+  input:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: var(--accent); }
+  #code { font-family: ui-monospace, "Cascadia Mono", SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 0.08em; }
+  button { height: 36px; border: 1px solid var(--accent); border-radius: 8px; background: var(--accent); color: var(--on-accent); font: inherit; font-weight: 600; cursor: pointer; margin-top: 4px; }
+  button:hover { filter: brightness(1.08); }
+  button:disabled { opacity: 0.6; cursor: default; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .hint { font-weight: 400; color: var(--faint); font-size: 12px; }
+  .error { margin: 0; padding: 8px 12px; border-radius: 8px; color: var(--bad); background: var(--bad-soft); font-weight: 600; }
+  ol { margin: 0 0 14px; padding-left: 20px; color: var(--muted); }
+  .qr { display: grid; justify-items: center; gap: 10px; margin: 4px 0 14px; }
+  .qr canvas { width: 216px; height: 216px; border-radius: 8px; background: #fff; image-rendering: pixelated; border: 1px solid var(--line); }
+  .key { font-family: ui-monospace, "Cascadia Mono", SFMono-Regular, Menlo, Consolas, monospace; font-size: 13.5px; font-weight: 600;
+         padding: 8px 12px; border: 1px dashed var(--line); border-radius: 8px; text-align: center; user-select: all; }
+  .keyrow { display: grid; gap: 6px; margin-bottom: 14px; }
+  .small { font-size: 12px; color: var(--faint); }
+  .plain { background: transparent; color: var(--accent); border-color: var(--line); }
+  .codes { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; margin: 0 0 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px;
+           font-family: ui-monospace, "Cascadia Mono", SFMono-Regular, Menlo, Consolas, monospace; font-size: 14px; user-select: all; }
+  .row { display: flex; gap: 8px; } .row button { flex: 1; }
+  code { font-family: ui-monospace, "Cascadia Mono", SFMono-Regular, Menlo, Consolas, monospace; background: var(--grid); padding: 1px 6px; border-radius: 5px; }
+  .steps { display: flex; gap: 6px; margin-bottom: 16px; } .steps span { height: 4px; flex: 1; border-radius: 2px; background: var(--line); } .steps span.on { background: var(--accent); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <div class="brand">
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 2.5 4 5.5v6c0 4.7 3.3 8.6 8 10 4.7-1.4 8-5.3 8-10v-6l-8-3Z" fill="#257de0"/><path d="m8.500 12 2.500 2.500 4.500-5" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <span>BanWarden</span>
+  </div>
+  <div class="steps" aria-hidden="true"><span id="s1" class="on"></span><span id="s2"></span><span id="s3"></span></div>
+
+  <section id="step1">
+    <h1>Set up the admin login</h1>
+    <p class="lead">The web UI then asks for a password and a code of an authenticator app on your phone (two-factor authentication).</p>
+    <form id="form1" novalidate>
+      <label id="setupCodeRow" hidden>Setup code
+        <input id="setupCode" type="text" autocomplete="off" spellcheck="false">
+        <span class="hint">It proves that this is your server. Get it there with: <code>sudo banwarden admin code</code></span>
+      </label>
+      <label>New password
+        <input id="pw1" type="password" autocomplete="new-password" required>
+        <span class="hint">At least 12 characters.</span>
+      </label>
+      <label>The password again
+        <input id="pw2" type="password" autocomplete="new-password" required>
+      </label>
+      <p id="err1" class="error" role="alert" hidden></p>
+      <button id="go1" type="submit">Continue</button>
+    </form>
+  </section>
+
+  <section id="step2" hidden>
+    <h1>Add it to your authenticator app</h1>
+    <p class="lead">For example Google Authenticator, Microsoft Authenticator, Aegis or 1Password. Scan the QR code with the app:</p>
+    <div class="qr"><canvas id="qr" width="216" height="216" role="img" aria-label="QR code for the authenticator app"></canvas></div>
+    <div class="keyrow">
+      <span class="small">No camera? Choose "enter a setup key" in the app (time based) and type this key:</span>
+      <div id="key" class="key"></div>
+      <button id="copyKey" class="plain" type="button">Copy the key</button>
+    </div>
+    <form id="form2" novalidate>
+      <label>Code shown in the app now
+        <input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" spellcheck="false" maxlength="10" placeholder="6 digits" required>
+      </label>
+      <p id="err2" class="error" role="alert" hidden></p>
+      <button id="go2" type="submit">Finish</button>
+    </form>
+  </section>
+
+  <section id="step3" hidden>
+    <h1>Keep these recovery codes</h1>
+    <p class="lead">Each one works once instead of a code of the app, for example when the phone is lost. Write them down and keep them in a safe place. They are not shown again.</p>
+    <div id="codes" class="codes"></div>
+    <div class="row"><button id="copyCodes" class="plain" type="button">Copy</button><button id="done" type="button">I saved them, open BanWarden</button></div>
+  </section>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const needCode = NEED_SETUP_CODE;
+let token = "";
+$("setupCodeRow").hidden = !needCode;
+(needCode ? $("setupCode") : $("pw1")).focus();
+
+function step(n) {
+  for (let i = 1; i <= 3; i++) { $("step" + i).hidden = i !== n; $("s" + i).classList.toggle("on", i <= n); }
+}
+function show(id, text) { $(id).textContent = text; $(id).hidden = !text; }
+async function send(path, body) {
+  try {
+    const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-BanWarden": "1" }, body: JSON.stringify(body) });
+    let d = {};
+    try { d = await r.json(); } catch (e) {}
+    if (r.status === 409) { location.replace("/"); return {}; }
+    return r.ok ? d : { error: d.error || "That did not work.", restart: d.restart };
+  } catch (e) {
+    return { error: "The service did not answer." };
+  }
+}
+// drawQR paints the code black on white with the light border a reader needs.
+function drawQR(canvas, rows) {
+  const n = rows.length, quiet = 4, scale = Math.max(2, Math.floor(432 / (n + 2 * quiet))), size = (n + 2 * quiet) * scale;
+  canvas.width = canvas.height = size;
+  const c = canvas.getContext("2d");
+  c.fillStyle = "#fff"; c.fillRect(0, 0, size, size);
+  c.fillStyle = "#000";
+  rows.forEach((row, y) => { for (let x = 0; x < n; x++) if (row[x] === "1") c.fillRect((x + quiet) * scale, (y + quiet) * scale, scale, scale); });
+}
+$("form1").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  const password = $("pw1").value;
+  if (needCode && !$("setupCode").value.trim()) { show("err1", "Enter the setup code."); return; }
+  if (password !== $("pw2").value) { show("err1", "The two passwords are not the same."); return; }
+  $("go1").disabled = true;
+  const d = await send("/api/setup/start", { setupCode: $("setupCode").value.trim(), password });
+  $("go1").disabled = false;
+  if (d.error) { show("err1", d.error); return; }
+  if (!d.token) return;
+  token = d.token;
+  drawQR($("qr"), d.qr);
+  $("key").textContent = d.key;
+  show("err1", ""); show("err2", "");
+  step(2);
+  $("code").focus();
+});
+$("form2").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  const code = $("code").value.trim();
+  if (!code) return;
+  $("go2").disabled = true;
+  const d = await send("/api/setup/finish", { token, code });
+  $("go2").disabled = false;
+  if (d.error) {
+    if (d.restart) { show("err1", d.error); $("code").value = ""; step(1); return; }
+    show("err2", d.error); $("code").value = ""; $("code").focus(); return;
+  }
+  if (!d.recovery) return;
+  $("pw1").value = $("pw2").value = "";
+  $("codes").replaceChildren(...d.recovery.map(c => Object.assign(document.createElement("span"), { textContent: c })));
+  step(3);
+});
+async function copy(button, text) {
+  try { await navigator.clipboard.writeText(text); button.textContent = "Copied"; } catch (e) { button.textContent = "Select and copy it by hand"; }
+}
+$("copyKey").onclick = () => copy($("copyKey"), $("key").textContent.replace(/ /g, ""));
+$("copyCodes").onclick = () => copy($("copyCodes"), [...$("codes").children].map(c => c.textContent).join("\n"));
+$("done").onclick = () => location.replace("/");
+</script>
+</body>
+</html>

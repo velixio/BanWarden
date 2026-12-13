@@ -85,6 +85,9 @@ type Config struct {
 	// The central server: other machines connect out to this one (see
 	// fleet.go in package main). 0 = this machine is no server.
 	ServerPort int
+	// ServerAddress is the name or address under which other machines reach
+	// this server, for the join command. Empty = guess.
+	ServerAddress string
 	// What a server that this machine joined may do here: "none" (only
 	// look), "ban" (add bans) or "all" (also unban and change the whitelist).
 	ServerChanges string
@@ -105,6 +108,7 @@ type xmlConfig struct {
 		RemoteChanges string `xml:"RemoteChanges"`
 		RemoteProxy   string `xml:"RemoteProxy"`
 		ServerPort    string `xml:"ServerPort"`
+		ServerAddress string `xml:"ServerAddress"`
 		ServerChanges string `xml:"ServerChanges"`
 		DevMode       string `xml:"DevMode"`
 		WhiteList     string `xml:"WhiteList"`
@@ -190,6 +194,13 @@ func ParseConfig(data []byte) (*Config, error) {
 	}
 
 	c.ServerPort = atoiDefault(x.Global.ServerPort, 0)
+	if a := strings.TrimSpace(x.Global.ServerAddress); a != "" {
+		if serverAddressOK(a) {
+			c.ServerAddress = a
+		} else {
+			c.Warnings = append(c.Warnings, "ServerAddress must be a name or an address without port, it is ignored")
+		}
+	}
 	if c.ServerPort < 0 || c.ServerPort > 65535 || (c.ServerPort != 0 && (c.ServerPort == c.WebPort || c.ServerPort == c.RemotePort)) {
 		c.Warnings = append(c.Warnings, "ServerPort must be a free port number that is not the WebPort or the RemotePort, the server is off")
 		c.ServerPort = 0
@@ -383,4 +394,19 @@ func (w *Whitelist) Contains(ip netip.Addr) bool {
 		}
 	}
 	return false
+}
+
+// serverAddressOK accepts a host name or an IP address, nothing else.
+func serverAddressOK(a string) bool {
+	if len(a) > 253 {
+		return false
+	}
+	for _, r := range a {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '.', r == '-', r == ':':
+		default:
+			return false
+		}
+	}
+	return true
 }

@@ -120,6 +120,7 @@ func (ui *webUI) routes() http.Handler {
 	mux.HandleFunc("POST /api/link", ui.remoteLink)
 	mux.HandleFunc("POST /api/fleet", ui.fleetSwitch)
 	mux.HandleFunc("POST /api/verify", ui.verify)
+	mux.HandleFunc("POST /api/account/{action}", ui.account)
 	mux.HandleFunc("POST /api/logout-all", ui.logoutAll)
 	return mux
 }
@@ -293,7 +294,7 @@ func (ui *webUI) buildStatus(now time.Time) webStatus {
 	if cfg != nil && cfg.ServerPort != 0 {
 		fl := &webFleet{Port: cfg.ServerPort, Machines: ui.fleetRows()}
 		if !ui.remote {
-			fl.Host, fl.OpenPort = ownAddress(), openPortHint(cfg.ServerPort)
+			fl.Host, fl.Address, fl.OpenPort = serverAddress(cfg), cfg.ServerAddress, openPortHint(cfg.ServerPort)
 		}
 		fl.Self = webMachine{Name: "This server", Online: true, System: st.System, Version: st.Version, Changes: "all", Known: true,
 			Blocked: len(st.Temp) + len(st.Perma)}
@@ -697,7 +698,7 @@ func (ui *webUI) fleetSwitch(w http.ResponseWriter, r *http.Request) {
 		if signedIn(r) {
 			ui.audit(r, "join command created")
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"code": joinCode(secret, keyPin(cert)), "port": cfg.ServerPort, "host": ownAddress()})
+		writeJSON(w, http.StatusOK, map[string]any{"code": joinCode(secret, keyPin(cert)), "port": cfg.ServerPort, "host": serverAddress(cfg)})
 		return
 	case "remove":
 		if !validID(body.ID) {

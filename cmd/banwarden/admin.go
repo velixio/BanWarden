@@ -349,8 +349,10 @@ func (c *adminCLI) run(action string) error {
 		return c.signout()
 	case "remove":
 		return c.remove()
+	case "code", "setup-code":
+		return c.setupCode()
 	}
-	return fmt.Errorf("use: %s admin [status | setup | password | reset-2fa | signout | remove]", exeName)
+	return fmt.Errorf("use: %s admin [status | setup | code | password | reset-2fa | signout | remove]", exeName)
 }
 
 func (c *adminCLI) account() (*adminAccount, error) {
@@ -642,4 +644,24 @@ func offerAdminSetup(dir string) {
 	if err := c.setup(); err != nil {
 		fmt.Fprintln(os.Stderr, "Error:", err)
 	}
+}
+
+// setupCode prints the code that allows to set up the admin login in the
+// web UI: the proof that the one at the browser owns this computer.
+func (c *adminCLI) setupCode() error {
+	if accountExists(c.dir) {
+		c.say("The admin login is set up already. Change it in the web UI under Account,")
+		c.say("or replace it with: %s admin setup", exeName)
+		return nil
+	}
+	code, err := newSetupCode(c.dir, c.now())
+	if err != nil {
+		return err
+	}
+	c.say("Setup code, for the page that sets up the admin login in the web UI:")
+	c.say("")
+	c.say("    %s", code)
+	c.say("")
+	c.say("It works for one hour and until the login is set up. An older code stops working now.")
+	return nil
 }

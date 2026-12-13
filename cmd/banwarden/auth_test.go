@@ -520,8 +520,8 @@ func TestServerLockedWithoutLogin(t *testing.T) {
 
 	setServerPort(e.dir, defaultServerPort)
 	r := callLocal(h, "GET", "/", "", "", "")
-	if r.code != http.StatusForbidden || !strings.Contains(r.body, "This computer is a BanWarden server. Set up the admin login first") ||
-		!strings.Contains(r.body, "admin setup") || strings.Contains(r.body, "tabRemoteBtn") {
+	if r.code != http.StatusForbidden || !strings.Contains(r.body, "Set up the admin login") ||
+		!strings.Contains(r.body, "const needCode = true") || strings.Contains(r.body, "tabRemoteBtn") {
 		t.Fatalf("locked page: %d %s", r.code, r.body)
 	}
 	for _, p := range []string{"/api/status", "/api/live"} {
@@ -539,7 +539,7 @@ func TestServerLockedWithoutLogin(t *testing.T) {
 	_, url, client := remoteEnv(t, e)
 	secret, _ := newLink(e.dir, time.Now())
 	for _, p := range []string{"/", "/l/" + secret} {
-		if r := send(t, client, "GET", url+p, ""); r.code != http.StatusForbidden || !strings.Contains(r.body, "admin setup") || r.cookie != nil {
+		if r := send(t, client, "GET", url+p, ""); r.code != http.StatusForbidden || !strings.Contains(r.body, "Set up the admin login") || r.cookie != nil {
 			t.Fatalf("remote %s locked: %d", p, r.code)
 		}
 	}

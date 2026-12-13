@@ -140,6 +140,13 @@ wrong join codes can then not be banned, and five wrong codes within ten
 minutes stop every machine from joining or reconnecting for that time. Use
 the direct port if you can.
 
+If the machines reach the server under a name (through such a pass-through or
+a port forward), tell BanWarden, so the join commands use it. In `.env`:
+
+```
+BANWARDEN_SERVER_ADDRESS=banwarden.example.com
+```
+
 ## Not tested
 
 The file was written from the nginx documentation and change list, without
