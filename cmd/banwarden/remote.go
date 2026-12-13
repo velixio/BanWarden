@@ -409,6 +409,9 @@ func (rs *remoteServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)
 		}
 		return
+	case r.URL.Path == "/install.sh" || r.URL.Path == "/install.ps1":
+		serveInstall(rs.ui.dir, w, r)
+		return
 	case strings.HasPrefix(r.URL.Path, "/update/"):
 		// signed releases for "banwarden update": public, like a download page
 		serveUpdate(rs.ui.dir, w, r)

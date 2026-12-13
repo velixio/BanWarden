@@ -279,6 +279,26 @@ port 7880 stays closed: set `<ServerAddress>https://your.name</ServerAddress>`
 address, and the machine checks the certificate of the proxy like a browser
 does, instead of the key of the server.
 
+**A new machine in one line.** Behind such a proxy, and with a release
+published on the server (`banwarden update publish`, see Updates), the join
+command comes with a second form for a machine that has no BanWarden yet. It
+downloads the program from the server, checks it against the list of the
+release, installs and starts the service and joins:
+
+```
+curl -fsSL https://your.name/install.sh | sudo sh -s -- <join code>
+```
+
+On Windows, in PowerShell opened as Administrator:
+
+```
+& ([scriptblock]::Create((irm https://your.name/install.ps1))) <join code>
+```
+
+`banwarden server invite` prints both, and the Machines page shows them
+under the join command. Nothing is built and no package is needed. The
+script trusts the HTTPS certificate of that address.
+
 `banwarden server` shows whether the server is on and how many machines are
 online, `server list` lists them, `server remove <name>` removes one (it
 disconnects within a check and needs a new join command to come back),

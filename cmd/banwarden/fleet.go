@@ -1154,6 +1154,10 @@ func serverInvite(dir string, args []string, port int) error {
 		fmt.Println("- The machine connects through the reverse proxy at that address and checks")
 		fmt.Println("  its certificate like a browser does. Remote viewing must be on, with the")
 		fmt.Printf("  proxy in front of it (deploy/nginx). Port %d needs no opening.\n", port)
+		if publishedManifest(dir) != nil {
+			sh, ps := installCommands(target, code)
+			fmt.Printf("\nBanWarden is not on the machine yet? One line downloads it from this server,\ninstalls it, joins and starts it.\n\n  Linux and macOS:\n  %s\n\n  Windows, in PowerShell opened as Administrator:\n  %s\n", sh, ps)
+		}
 		offerAdminSetup(dir)
 		return nil
 	}

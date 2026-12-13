@@ -181,3 +181,42 @@ func TestReplaceProgram(t *testing.T) {
 		}
 	}
 }
+
+func TestInstallScripts(t *testing.T) {
+	release, _ := testRelease(t, "1.2.0", map[string]string{"banwarden-linux-amd64": "linux program", "banwarden-windows-amd64.exe": "windows program"})
+	data := t.TempDir()
+	os.WriteFile(filepath.Join(data, "config.xml"), defaultConfig(), 0o644)
+	get := func(path, host string) (int, string) {
+		r := httptest.NewRequest("GET", path, nil)
+		r.Host = host
+		w := httptest.NewRecorder()
+		serveInstall(data, w, r)
+		return w.Code, w.Body.String()
+	}
+	if code, _ := get("/install.sh", "ban.example.com"); code != http.StatusNotFound {
+		t.Fatalf("without a release: %d", code)
+	}
+	if _, err := publish(data, release); err != nil {
+		t.Fatal(err)
+	}
+	code, sh := get("/install.sh", "ban.example.com")
+	if code != 200 || !strings.Contains(sh, `base="https://ban.example.com"`) || strings.Contains(sh, "BASE") {
+		t.Fatalf("install.sh: %d", code)
+	}
+	if code, ps := get("/install.ps1", "ban.example.com"); code != 200 || !strings.Contains(ps, `$base = "https://ban.example.com"`) {
+		t.Fatalf("install.ps1: %d", code)
+	}
+	// a Host that could carry shell text is refused
+	if code, _ := get("/install.sh", `x";rm -rf /;"`); code != http.StatusNotFound {
+		t.Fatalf("bad host: %d", code)
+	}
+	// the set address wins over the one in the request
+	setGlobal(data, "ServerAddress", "https://real.example.com")
+	if _, sh := get("/install.sh", "other.example.com"); !strings.Contains(sh, `base="https://real.example.com"`) {
+		t.Fatal("ServerAddress is not used")
+	}
+	unix, win := installCommands("https://real.example.com", "abc.ca")
+	if unix != "curl -fsSL https://real.example.com/install.sh | sudo sh -s -- abc.ca" || !strings.HasSuffix(win, "/install.ps1))) abc.ca") {
+		t.Fatalf("commands: %s / %s", unix, win)
+	}
+}

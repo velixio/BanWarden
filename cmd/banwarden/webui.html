@@ -492,7 +492,14 @@
               <button id="fleetMake" class="primary" type="button">Create join command</button></div></div>
             <div id="fleetResult" hidden><b>3</b><div>Run it on the machine, as root with sudo (on Windows: <code>banwarden.exe join ...</code>)<br>
               <span class="linkrow"><input id="fleetCmd" type="text" readonly aria-label="The join command"><button id="fleetCopy" type="button">Copy</button></span>
-              <p class="muted">The code holds the fingerprint of this server's certificate, so the machine talks to this server only and nobody can listen in between.</p></div></div>
+              <p class="muted">The code works once, on one machine.</p>
+              <div id="fleetInstall" hidden>
+                <p style="margin-top:10px">BanWarden is not on the machine yet? This downloads it from this server, installs it and joins, in one line.</p>
+                Linux and macOS:<br>
+                <span class="linkrow"><input id="fleetInstSh" type="text" readonly aria-label="Install command for Linux and macOS"><button id="fleetInstShCopy" type="button">Copy</button></span>
+                Windows, in PowerShell opened as Administrator:<br>
+                <span class="linkrow"><input id="fleetInstPs" type="text" readonly aria-label="Install command for Windows"><button id="fleetInstPsCopy" type="button">Copy</button></span>
+              </div></div></div>
           </div>
           <div class="pad notes" style="padding-top:0">
             <p id="fleetPortHint" hidden>The port must be open in the firewall of this server and of your provider: <code id="fleetPortCmd"></code></p>
@@ -979,10 +986,19 @@ $("fleetMake").onclick = async () => {
   const d = await post("/api/fleet", { action: "invite", host }, () => {});
   if (!d) return;
   $("fleetCmd").value = d.command;
+  $("fleetInstall").hidden = !d.install;
+  $("fleetInstSh").value = d.install || "";
+  $("fleetInstPs").value = d.installWindows || "";
   $("fleetResult").hidden = false;
   $("fleetCmd").select();
   say("Join command created. It works once, within 15 minutes.", "good");
 };
+for (const [button, field] of [["fleetInstShCopy", "fleetInstSh"], ["fleetInstPsCopy", "fleetInstPs"]]) {
+  $(button).onclick = async () => {
+    try { await navigator.clipboard.writeText($(field).value); say("Install command copied.", "good"); }
+    catch (e) { $(field).select(); say("Select the command and copy it by hand.", "err"); }
+  };
+}
 $("fleetCopy").onclick = async () => {
   try { await navigator.clipboard.writeText($("fleetCmd").value); say("Join command copied.", "good"); }
   catch (e) { $("fleetCmd").select(); say("Select the command and copy it by hand.", "err"); }

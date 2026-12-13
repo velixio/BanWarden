@@ -725,7 +725,12 @@ func (ui *webUI) fleetSwitch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		target, code := joinTarget(host, cfg.ServerPort, secret, cert)
-		writeJSON(w, http.StatusOK, map[string]any{"command": "banwarden join " + target + " " + code, "code": code, "port": cfg.ServerPort, "host": host})
+		out := map[string]any{"command": "banwarden join " + target + " " + code, "code": code, "port": cfg.ServerPort, "host": host}
+		if strings.HasPrefix(host, "https://") && publishedManifest(ui.dir) != nil {
+			// a machine without BanWarden: download from here, install and join in one line
+			out["install"], out["installWindows"] = installCommands(target, code)
+		}
+		writeJSON(w, http.StatusOK, out)
 		return
 	case "update":
 		if !validID(body.ID) || ui.fleet == nil {
