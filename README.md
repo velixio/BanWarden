@@ -207,6 +207,10 @@ How it is kept safe:
   use a browser on the server can make a link there. On a server with
   several user accounts set up the admin login.
 
+To use a normal address with a certificate that browsers trust, put nginx in
+front: `deploy/nginx` has the configuration and the steps
+(`<RemoteProxy>true</RemoteProxy>`).
+
 The safest way stays a tunnel or VPN, which needs none of this:
 `ssh -L 7878:127.0.0.1:7878 your-server`.
 

@@ -68,6 +68,10 @@ type Config struct {
 	RemoteAllow        *Whitelist // nil = every address may try
 	RemoteAllowEntries []string
 	RemoteChanges      bool // false = remote sessions can only look
+	// RemoteProxy: a reverse proxy on this computer (nginx) stands in front
+	// of the remote port. The port then listens on 127.0.0.1 only and the
+	// visitor's address is taken from the X-Real-IP header of the proxy.
+	RemoteProxy bool
 	Whitelist          *Whitelist
 	WhitelistEntries   []string     // the whitelist as written in config.xml
 	Banlist            []netip.Addr // permanent bans listed in config.xml
@@ -95,6 +99,7 @@ type xmlConfig struct {
 		RemotePort    string `xml:"RemotePort"`
 		RemoteAllow   string `xml:"RemoteAllow"`
 		RemoteChanges string `xml:"RemoteChanges"`
+		RemoteProxy   string `xml:"RemoteProxy"`
 		ServerPort    string `xml:"ServerPort"`
 		ServerChanges string `xml:"ServerChanges"`
 		DevMode       string `xml:"DevMode"`
@@ -155,6 +160,7 @@ func ParseConfig(data []byte) (*Config, error) {
 		c.RemotePort = 0
 	}
 	c.RemoteChanges = strings.EqualFold(strings.TrimSpace(x.Global.RemoteChanges), "true")
+	c.RemoteProxy = strings.EqualFold(strings.TrimSpace(x.Global.RemoteProxy), "true")
 	for _, p := range strings.Split(x.Global.RemoteAllow, ";") {
 		if p = strings.TrimSpace(p); p != "" {
 			c.RemoteAllowEntries = append(c.RemoteAllowEntries, p)

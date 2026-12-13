@@ -349,6 +349,7 @@ func (a *remoteAuth) validHash(h string, now time.Time) bool {
 type remoteServer struct {
 	ui    *webUI // the same pages and sessions (ui.auth) as the local web UI
 	allow *core.Whitelist
+	proxy bool // behind a reverse proxy on this computer, see realAddress
 	logf  func(string, ...any)
 	srv   *http.Server
 
@@ -381,6 +382,9 @@ const brandIcon = `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path
 
 func (rs *remoteServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rs.once.Do(func() { rs.routes = rs.ui.routes() })
+	if rs.proxy {
+		realAddress(r)
+	}
 	ip, ok := clientIP(r)
 	if !ok {
 		http.Error(w, "bad address", http.StatusBadRequest)
@@ -399,6 +403,25 @@ func (rs *remoteServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rs.ui.gate(w, r, rs.routes)
+}
+
+// realAddress is for a remote port behind a reverse proxy on this
+// computer: every connection then comes from 127.0.0.1, and the allow
+// list, the bans for wrong logins and the log would all see the proxy
+// instead of the visitor. The proxy puts the visitor's address into
+// X-Real-IP. The header is believed only on a connection from this
+// computer; the port does not listen anywhere else in this mode, and only
+// when <RemoteProxy> is on, because anybody can send such a header.
+func realAddress(r *http.Request) {
+	peer, ok := clientIP(r)
+	if !ok || !peer.IsLoopback() {
+		return
+	}
+	ip, err := netip.ParseAddr(strings.TrimSpace(r.Header.Get("X-Real-IP")))
+	if err != nil {
+		return
+	}
+	r.RemoteAddr = netip.AddrPortFrom(ip.Unmap().WithZone(""), 0).String()
 }
 
 // openLink exchanges a one-time link for a session. With an admin login
@@ -448,7 +471,7 @@ func (rs *remoteServer) openLink(w http.ResponseWriter, r *http.Request, ip neti
 func (a *app) syncRemote(ctx context.Context) {
 	want := ""
 	if a.cfg.RemotePort != 0 {
-		want = fmt.Sprint(a.cfg.RemotePort, a.cfg.RemoteAllowEntries, a.cfg.RemoteChanges)
+		want = fmt.Sprint(a.cfg.RemotePort, a.cfg.RemoteAllowEntries, a.cfg.RemoteChanges, a.cfg.RemoteProxy)
 	}
 	if want == a.remoteKey {
 		return
@@ -467,7 +490,11 @@ func (a *app) syncRemote(ctx context.Context) {
 		a.logf("remote viewing not started: %v", err)
 		return
 	}
-	ln, err := net.Listen("tcp", ":"+strconv.Itoa(a.cfg.RemotePort))
+	listen := ":" + strconv.Itoa(a.cfg.RemotePort)
+	if a.cfg.RemoteProxy {
+		listen = "127.0.0.1" + listen // only the proxy on this computer can reach it
+	}
+	ln, err := net.Listen("tcp", listen)
 	if err != nil {
 		a.logf("remote viewing not started: %v (change <RemotePort> in config.xml)", err)
 		return
@@ -476,6 +503,7 @@ func (a *app) syncRemote(ctx context.Context) {
 		ui: &webUI{dir: a.dir, port: a.cfg.RemotePort, wake: a.wakeUp, attempts: a.attempts, done: ctx.Done(), hub: a.hub,
 			remote: true, viewOnly: !a.cfg.RemoteChanges, fleet: a.fleet, agent: a.agent, auth: a.auth, logf: a.logf},
 		allow: a.cfg.RemoteAllow,
+		proxy: a.cfg.RemoteProxy,
 		logf:  a.logf,
 	}
 	rs.srv = &http.Server{

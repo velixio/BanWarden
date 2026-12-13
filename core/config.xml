@@ -25,6 +25,10 @@
 		<RemotePort>0</RemotePort>
 		<RemoteAllow></RemoteAllow>
 		<RemoteChanges>false</RemoteChanges>
+		<!-- true = a reverse proxy on this computer (nginx, see deploy/nginx) stands in front of the remote port.
+		     The port then listens on 127.0.0.1 only, and the address of the visitor is taken from the X-Real-IP
+		     header that the proxy sets. Leave it false without a proxy: the header could be faked otherwise. -->
+		<RemoteProxy>false</RemoteProxy>
 		<!-- central server: other machines connect out to this one over HTTPS, and its web UI shows them all. 0 = off.
 		     Turn it on with "banwarden server on", then add a machine with "banwarden server invite". -->
 		<ServerPort>0</ServerPort>
