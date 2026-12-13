@@ -9,12 +9,10 @@ browser warns once.
 You need: a Linux server with nginx 1.25.1 or newer, a DNS name that points
 to it, ports 80 and 443 open, and BanWarden installed on the same server.
 
-## Files
+## File
 
-| File | Copy to |
-| --- | --- |
-| `banwarden.conf` | `/etc/nginx/conf.d/banwarden.conf` |
-| `banwarden-proxy.conf` | `/etc/nginx/snippets/banwarden-proxy.conf` |
+There is one file, `banwarden.conf`. It goes to
+`/etc/nginx/conf.d/banwarden.conf`.
 
 ## Steps
 
@@ -49,8 +47,8 @@ to it, ports 80 and 443 open, and BanWarden installed on the same server.
 
    (`--standalone` instead of `--webroot …` if nginx is not running yet.)
 
-4. **Install the two files** from the table above, replace
-   `banwarden.example.com` in `banwarden.conf` (4 places), then:
+4. **Install the file:** copy `banwarden.conf` to `/etc/nginx/conf.d/`,
+   replace `banwarden.example.com` in it (4 places), then:
 
    ```
    sudo nginx -t && sudo systemctl reload nginx
@@ -102,7 +100,7 @@ the direct port if you can.
 
 ## Not tested
 
-These files were written without an nginx at hand: `nginx -t` has not been
-run on them. BanWarden's side (the `RemoteProxy` setting, sign-in, the live
+The file was written without an nginx at hand: `nginx -t` has not been
+run on it. BanWarden's side (the `RemoteProxy` setting, sign-in, the live
 connection and the visitor's address through a reverse proxy) is covered by
 the test `TestBehindProxy`.
