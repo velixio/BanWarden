@@ -180,6 +180,7 @@ type webRemote struct {
 
 type webStatus struct {
 	Version       string         `json:"version"`
+	Build         string         `json:"build,omitempty"` // SHA-256 of the program, to see whether an update is newer
 	System        string         `json:"system"`
 	DataDir       string         `json:"dataDir"`
 	Now           time.Time      `json:"now"`
@@ -220,7 +221,7 @@ type webServerLink struct {
 func (ui *webUI) buildStatus(now time.Time) webStatus {
 	st := webStatus{
 		Remote:  webRemote{Session: ui.remote, Allow: []string{}},
-		Version: version, System: runtime.GOOS, DataDir: ui.dir, Now: now, ViewOnly: ui.viewOnly,
+		Version: version, Build: ownBuild(), System: runtime.GOOS, DataDir: ui.dir, Now: now, ViewOnly: ui.viewOnly,
 		Whitelist: []string{}, Temp: []webBan{}, Perma: []webBan{}, Pending: []string{}, Rules: []webRule{},
 	}
 
@@ -298,6 +299,22 @@ func (ui *webUI) buildStatus(now time.Time) webStatus {
 		}
 		fl.Self = webMachine{Name: "This server", Online: true, System: st.System, Version: st.Version, Changes: "all", Known: true,
 			Blocked: len(st.Temp) + len(st.Perma)}
+		fl.Proxied = ui.remote && cfg.RemoteProxy && cfg.RemotePort != 0
+		if fl.Proxied && strings.HasPrefix(cfg.ServerAddress, "https://") {
+			fl.Address = cfg.ServerAddress
+		}
+		release := publishedManifest(ui.dir)
+		if release != nil {
+			fl.Release = release.Version
+		}
+		fl.Self.Update = offerUpdate(release, st.Version, ownBuild())
+		for i := range fl.Machines {
+			m := &fl.Machines[i]
+			m.Update = offerUpdate(release, m.Version, m.build)
+			if !m.Online || !allows(m.Changes, "update") {
+				m.Update = ""
+			}
+		}
 		for _, g := range st.Attempts {
 			fl.Self.AttemptsLastHour += g.LastHour
 			if g.State == "watching" {
@@ -650,10 +667,11 @@ func (ui *webUI) fleetSwitch(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Action string `json:"action"`
 		ID     string `json:"id"`
+		Host   string `json:"host"` // invite: the address of this server, or https://name of its proxy
 	}
 	json.NewDecoder(io.LimitReader(r.Body, 1<<10)).Decode(&body)
 	switch body.Action {
-	case "on", "off", "invite", "remove":
+	case "on", "off", "invite", "remove", "update", "update-self":
 		if ui.needCode(w, r) {
 			return
 		}
@@ -698,8 +716,31 @@ func (ui *webUI) fleetSwitch(w http.ResponseWriter, r *http.Request) {
 		if signedIn(r) {
 			ui.audit(r, "join command created")
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"code": joinCode(secret, keyPin(cert)), "port": cfg.ServerPort, "host": serverAddress(cfg)})
+		host := strings.TrimRight(strings.TrimSpace(body.Host), "/")
+		if host == "" {
+			host = serverAddress(cfg)
+		}
+		if !core.ServerAddressOK(host) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "That is not a name or an address of this server."})
+			return
+		}
+		target, code := joinTarget(host, cfg.ServerPort, secret, cert)
+		writeJSON(w, http.StatusOK, map[string]any{"command": "banwarden join " + target + " " + code, "code": code, "port": cfg.ServerPort, "host": host})
 		return
+	case "update":
+		if !validID(body.ID) || ui.fleet == nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad request"})
+			return
+		}
+		// the machine downloads, checks and installs; that takes a moment
+		if err = ui.fleet.command(body.ID, "update", "", 5*time.Minute); err == nil && signedIn(r) {
+			ui.audit(r, "machine %s was told to update", body.ID)
+		}
+	case "update-self":
+		var v string
+		if v, err = updateSelf(ui.dir, ui.log); err == nil && signedIn(r) {
+			ui.audit(r, "this server was updated to %s", v)
+		}
 	case "remove":
 		if !validID(body.ID) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad request"})

@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -49,7 +50,7 @@ func readServerLink(dir string) (*serverLink, error) {
 	if err := json.Unmarshal(data, &l); err != nil {
 		return nil, err
 	}
-	if l.URL == "" || l.ID == "" || l.Token == "" || len(l.KeyPin) != 64 {
+	if l.URL == "" || l.ID == "" || l.Token == "" || (len(l.KeyPin) != 64 && l.KeyPin != caPin) {
 		return nil, errors.New("server-link.json is incomplete")
 	}
 	return &l, nil
@@ -64,6 +65,11 @@ var errWrongServer = errors.New("the server's certificate does not have the key 
 // the certificate, because the server renews the certificate with the
 // same key (ensureCert) and the machines must stay connected.
 func pinnedTLS(pin string) *tls.Config {
+	if pin == caPin {
+		// the server is behind a reverse proxy with a certificate of a
+		// certificate authority: checked like every https address
+		return &tls.Config{MinVersion: tls.VersionTLS12, NextProtos: []string{"http/1.1"}, RootCAs: proxyRoots}
+	}
 	want, _ := hex.DecodeString(pin)
 	return &tls.Config{
 		InsecureSkipVerify: true, // replaced by the check below
@@ -83,6 +89,14 @@ func pinnedTLS(pin string) *tls.Config {
 		},
 	}
 }
+
+// caPin stands in a join code and in server-link.json where the key of the
+// server would be, if the machine reaches the server through a reverse
+// proxy: the certificate there is a public one, and is checked as such.
+const caPin = "ca"
+
+// proxyRoots are the authorities for caPin, nil = those of the system. Tests set it.
+var proxyRoots *x509.CertPool
 
 // serverURL cleans what the user typed: "host:port" or "https://host:port".
 func serverURL(s string) (string, error) {
@@ -106,7 +120,7 @@ func joinServer(dir, rawURL, code, name string) (*serverLink, error) {
 	}
 	secret, pin, ok := strings.Cut(strings.TrimSpace(code), ".")
 	pin = strings.ToLower(strings.ReplaceAll(pin, ":", ""))
-	if _, err := hex.DecodeString(pin); !ok || secret == "" || err != nil || len(pin) != 64 {
+	if _, err := hex.DecodeString(pin); !ok || secret == "" || (pin != caPin && (err != nil || len(pin) != 64)) {
 		return nil, errors.New("the code is not complete. Copy the whole join command the server printed")
 	}
 	if l, err := readServerLink(dir); err == nil {
@@ -128,6 +142,9 @@ func joinServer(dir, rawURL, code, name string) (*serverLink, error) {
 	if err != nil {
 		if errors.Is(err, errWrongServer) {
 			return nil, fmt.Errorf("%s is not the server that made this code: its certificate has another key. Check the address, or make a new code on the server with: banwarden server invite", base)
+		}
+		if pin == caPin {
+			return nil, fmt.Errorf("cannot reach the server at %s: %v. This code is for the address of the reverse proxy in front of the server, with a certificate that browsers accept", base, err)
 		}
 		return nil, fmt.Errorf("cannot reach the server: %v. Is the address right and the port open in its firewall?", err)
 	}
@@ -323,8 +340,16 @@ func (g *agentLink) session(ctx context.Context, l *serverLink) (up bool, err er
 			if json.Unmarshal(data, &msg) != nil || msg.Type != "cmd" {
 				continue
 			}
-			ok, denied, text := applyServerCommand(g.dir, msg.Action, msg.Value)
-			if ok {
+			var ok, denied bool
+			var text string
+			if msg.Action == "update" {
+				ok, denied, text = g.updateFromServer()
+			} else {
+				ok, denied, text = applyServerCommand(g.dir, msg.Action, msg.Value)
+			}
+			if ok && msg.Action == "update" {
+				g.log("the server %s: update", l.URL)
+			} else if ok {
 				g.log("the server %s: %s %s", l.URL, msg.Action, msg.Value)
 				g.hub.poke()
 				if g.wake != nil {
@@ -463,4 +488,21 @@ func leaveCommand() error {
 		fmt.Printf("The server still lists this machine as offline until it is removed there: banwarden server remove %s\n", l.Name)
 	}
 	return nil
+}
+
+// updateFromServer installs the release of the server, if this machine
+// lets the server do things at all. The program is checked against the
+// key built into this one, so the server cannot install anything else.
+func (g *agentLink) updateFromServer() (ok, denied bool, text string) {
+	cfg, err := core.LoadConfig(filepath.Join(g.dir, "config.xml"))
+	if err != nil {
+		return false, false, "its config.xml cannot be read: " + err.Error()
+	}
+	if !allows(cfg.ServerChanges, "update") {
+		return false, true, "This machine does not allow this. Change <ServerChanges> in its config.xml."
+	}
+	if _, err := updateSelf(g.dir, g.log); err != nil {
+		return false, false, err.Error()
+	}
+	return true, false, ""
 }

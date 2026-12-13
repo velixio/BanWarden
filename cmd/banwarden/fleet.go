@@ -433,6 +433,7 @@ func (f *fleet) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /join", f.handleJoin)
 	mux.HandleFunc("GET /agent", f.handleAgent)
+	mux.HandleFunc("GET /update/{name}", func(w http.ResponseWriter, r *http.Request) { serveUpdate(f.dir, w, r) })
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -688,7 +689,9 @@ func allows(changes, action string) bool {
 	case "all":
 		return true
 	case "ban":
-		return action == "ban"
+		// an update is a signed program of the makers, never an older one:
+		// it changes no setting, so it needs no more trust than a ban
+		return action == "ban" || action == "update"
 	}
 	return false
 }
@@ -794,8 +797,10 @@ type webMachine struct {
 	Blocked          int       `json:"blocked"`
 	AttemptsLastHour int       `json:"attemptsLastHour"`
 	Watching         int       `json:"watching"`
-	Changes          string    `json:"changes"` // its ServerChanges, "" = not reported yet
-	Known            bool      `json:"known"`   // it sent a status since the service started
+	Changes          string    `json:"changes"`          // its ServerChanges, "" = not reported yet
+	Known            bool      `json:"known"`            // it sent a status since the service started
+	Update           string    `json:"update,omitempty"` // the published version it can be updated to
+	build            string    // SHA-256 of its program
 }
 
 type webFleet struct {
@@ -804,6 +809,8 @@ type webFleet struct {
 	Address  string       `json:"address,omitempty"`  // the ServerAddress setting, if set
 	OpenPort string       `json:"openPort,omitempty"` // how to open the port in the firewall
 	Self     webMachine   `json:"self"`
+	Release  string       `json:"release,omitempty"` // the version published for the machines
+	Proxied  bool         `json:"proxied,omitempty"` // this page came through the reverse proxy: machines can use its address
 	Machines []webMachine `json:"machines"`
 }
 
@@ -826,6 +833,7 @@ func (f *fleet) rowLocked(m *fleetMachine) webMachine {
 	row := webMachine{ID: m.ID, Name: m.Name, Online: f.peers[m.ID] != nil, LastSeen: m.LastSeen, System: m.System, Version: m.Version}
 	if rep := f.reports[m.ID]; rep != nil {
 		row.Blocked, row.AttemptsLastHour, row.Watching, row.Changes, row.Known = rep.blocked, rep.lastHour, rep.watching, rep.changes, true
+		row.build = rep.status.Build
 	}
 	return row
 }
@@ -1127,7 +1135,11 @@ func serverInvite(dir string, args []string, port int) error {
 			host = ownAddress()
 		}
 	}
-	host = strings.Trim(host, "[]")
+	if !core.ServerAddressOK(host) {
+		return fmt.Errorf("%q is not a name or an address", host)
+	}
+	target, code := joinTarget(host, port, secret, cert)
+	proxied := strings.HasPrefix(host, "https://")
 
 	listening := waitForPort(port, 3*time.Second)
 	if !listening && turnedOn {
@@ -1136,8 +1148,15 @@ func serverInvite(dir string, args []string, port int) error {
 		fmt.Println()
 	}
 	fmt.Printf("\nRun this on the machine that should join (as root with sudo, or banwarden.exe on Windows):\n\n")
-	fmt.Printf("  banwarden join https://%s %s\n\n", net.JoinHostPort(host, strconv.Itoa(port)), joinCode(secret, keyPin(cert)))
+	fmt.Printf("  banwarden join %s %s\n\n", target, code)
 	fmt.Println("- It works once and must be used within 15 minutes.")
+	if proxied {
+		fmt.Println("- The machine connects through the reverse proxy at that address and checks")
+		fmt.Println("  its certificate like a browser does. Remote viewing must be on, with the")
+		fmt.Printf("  proxy in front of it (deploy/nginx). Port %d needs no opening.\n", port)
+		offerAdminSetup(dir)
+		return nil
+	}
 	fmt.Println("- The code holds the key of this server's certificate, so the machine")
 	fmt.Println("  connects to this server only, and nobody can listen in between.")
 	if guessed {
@@ -1158,4 +1177,25 @@ func serverAddress(cfg *core.Config) string {
 		return cfg.ServerAddress
 	}
 	return ownAddress()
+}
+
+// offerUpdate returns the published version if a machine with this version
+// and program can be updated to it, else "".
+func offerUpdate(m *updateManifest, version, build string) string {
+	if m == nil || build == "" || m.hasBuild(build) || versionLess(m.Version, version) {
+		return ""
+	}
+	return m.Version
+}
+
+// joinTarget returns the address and the code for a join command. address
+// is a name or IP address (the machine then connects to the ServerPort and
+// checks the key of this server), or the https address of a reverse proxy
+// in front of the remote port (the machine then checks its certificate
+// like a browser does).
+func joinTarget(address string, port int, secret string, cert tls.Certificate) (url, code string) {
+	if strings.HasPrefix(address, "https://") {
+		return strings.TrimRight(address, "/"), joinCode(secret, caPin)
+	}
+	return "https://" + net.JoinHostPort(strings.Trim(address, "[]"), strconv.Itoa(port)), joinCode(secret, keyPin(cert))
 }

@@ -37,8 +37,13 @@
 		     Turn it on with "banwarden server on", then add a machine with "banwarden server invite". -->
 		<ServerPort>0</ServerPort>
 		<!-- the name or address under which the other machines reach this server, used in the join command.
-		     Empty = the address of this computer. In the .env file: BANWARDEN_SERVER_ADDRESS -->
+		     Empty = the address of this computer. With a reverse proxy in front (deploy/nginx), write its
+		     address with https://, for example https://banwarden.example.com: the machines then connect through
+		     the proxy on port 443 and the ServerPort needs no opening. In the .env file: BANWARDEN_SERVER_ADDRESS -->
 		<ServerAddress></ServerAddress>
+		<!-- where "banwarden update" takes new versions from: the https address of a release folder.
+		     Empty = from the server this machine joined. Updates are signed; an unsigned or older one is never installed. -->
+		<UpdateURL></UpdateURL>
 		<!-- what a server that this machine joined (banwarden join) may do here: none = only look,
 		     ban = also add bans, all = also unban and change the whitelist. -->
 		<ServerChanges>ban</ServerChanges>

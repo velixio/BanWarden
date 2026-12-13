@@ -115,41 +115,29 @@ If nginx itself is behind another proxy or a load balancer, `$remote_addr`
 is that proxy. Set up nginx's `real_ip` module (`set_real_ip_from`,
 `real_ip_header`) so that `$remote_addr` is the visitor again.
 
-## The port for machines (7880) stays direct
+## Machines through nginx, on port 443
 
 If this computer is a BanWarden server that other machines join
-(`banwarden server on`), those machines connect to port 7880 and check the
-key of BanWarden's own certificate. They refuse any other certificate, also
-the one nginx would show. So do not put port 7880 behind this configuration:
-open it directly in the firewall (`sudo ufw allow 7880/tcp`).
-
-If everything has to go through nginx, pass the port through untouched with
-the `stream` module (in `nginx.conf`, outside `http { }`):
-
-```nginx
-stream {
-    server {
-        listen 7880;
-        proxy_pass 127.0.0.1:7881;   # and <ServerPort>7881</ServerPort> in config.xml
-    }
-}
-```
-
-BanWarden then sees every machine as `127.0.0.1`. An address that sends
-wrong join codes can then not be banned, and five wrong codes within ten
-minutes stop every machine from joining or reconnecting for that time. Use
-the direct port if you can.
-
-If the machines reach the server under a name (through such a pass-through or
-a port forward), tell BanWarden, so the join commands use it. In `.env`:
+(`banwarden server on`), the machines can come in through nginx as well, on
+the same address as the web UI. Nothing in `banwarden.conf` changes, and
+port 7880 needs no opening. Tell BanWarden its public address, in `.env`:
 
 ```
-BANWARDEN_SERVER_ADDRESS=banwarden.example.com
+BANWARDEN_SERVER_ADDRESS=https://banwarden.example.com
 ```
+
+`banwarden server invite` and the Machines page then make join commands
+like `banwarden join https://banwarden.example.com <code>`. Such a machine
+checks the certificate of nginx like a browser does, instead of the key of
+BanWarden's own certificate. Updates (`banwarden update`) come the same way,
+from `https://banwarden.example.com/update/`.
+
+Machines that joined with a `:7880` address keep using that port. To move
+one, run `banwarden leave` on it and join it again with a new command.
 
 ## Not tested
 
 The file was written from the nginx documentation and change list, without
 an nginx at hand: run `sudo nginx -t` after you install it. BanWarden's side (the `RemoteProxy` setting, sign-in, the live
-connection and the visitor's address through a reverse proxy) is covered by
-the test `TestBehindProxy`.
+connection, the visitor's address and a machine that joins through a reverse
+proxy) is covered by the tests `TestBehindProxy` and `TestMachineThroughProxy`.

@@ -88,6 +88,8 @@ type Config struct {
 	// ServerAddress is the name or address under which other machines reach
 	// this server, for the join command. Empty = guess.
 	ServerAddress string
+	// UpdateURL is the https address of a release folder for "banwarden update".
+	UpdateURL string
 	// What a server that this machine joined may do here: "none" (only
 	// look), "ban" (add bans) or "all" (also unban and change the whitelist).
 	ServerChanges string
@@ -109,6 +111,7 @@ type xmlConfig struct {
 		RemoteProxy   string `xml:"RemoteProxy"`
 		ServerPort    string `xml:"ServerPort"`
 		ServerAddress string `xml:"ServerAddress"`
+		UpdateURL     string `xml:"UpdateURL"`
 		ServerChanges string `xml:"ServerChanges"`
 		DevMode       string `xml:"DevMode"`
 		WhiteList     string `xml:"WhiteList"`
@@ -193,12 +196,19 @@ func ParseConfig(data []byte) (*Config, error) {
 		c.RemoteAllow = allow
 	}
 
+	if u := strings.TrimSpace(x.Global.UpdateURL); u != "" {
+		if strings.HasPrefix(u, "https://") && !strings.ContainsAny(u, " \t\"'<>") {
+			c.UpdateURL = u
+		} else {
+			c.Warnings = append(c.Warnings, "UpdateURL must be an https:// address, it is ignored")
+		}
+	}
 	c.ServerPort = atoiDefault(x.Global.ServerPort, 0)
 	if a := strings.TrimSpace(x.Global.ServerAddress); a != "" {
-		if serverAddressOK(a) {
+		if ServerAddressOK(a) {
 			c.ServerAddress = a
 		} else {
-			c.Warnings = append(c.Warnings, "ServerAddress must be a name or an address without port, it is ignored")
+			c.Warnings = append(c.Warnings, "ServerAddress must be a name or an address, or https://name of a reverse proxy; it is ignored")
 		}
 	}
 	if c.ServerPort < 0 || c.ServerPort > 65535 || (c.ServerPort != 0 && (c.ServerPort == c.WebPort || c.ServerPort == c.RemotePort)) {
@@ -396,14 +406,16 @@ func (w *Whitelist) Contains(ip netip.Addr) bool {
 	return false
 }
 
-// serverAddressOK accepts a host name or an IP address, nothing else.
-func serverAddressOK(a string) bool {
-	if len(a) > 253 {
+// ServerAddressOK accepts a host name or an IP address, or the https
+// address of a reverse proxy in front of the server (https://name[:port]).
+func ServerAddressOK(a string) bool {
+	a = strings.TrimPrefix(a, "https://")
+	if a == "" || len(a) > 253 {
 		return false
 	}
 	for _, r := range a {
 		switch {
-		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '.', r == '-', r == ':':
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '.', r == '-', r == ':', r == '[', r == ']':
 		default:
 			return false
 		}

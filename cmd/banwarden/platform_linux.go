@@ -215,3 +215,7 @@ func serviceState() string {
 	}
 	return "changing state"
 }
+
+// restartSelf restarts the service from inside it: systemd is only asked,
+// it then stops this process and starts the new program.
+func restartSelf() error { return systemctl("restart", "--no-block", unitName) }

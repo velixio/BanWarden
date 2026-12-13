@@ -195,3 +195,9 @@ func serviceState() string {
 	}
 	return "installed, not running"
 }
+
+// restartSelf restarts the service from inside it.
+func restartSelf() error {
+	_, err := launchctl("kickstart", "-k", "system/"+daemonLabel)
+	return err
+}

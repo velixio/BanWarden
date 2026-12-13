@@ -272,6 +272,13 @@ server (Linux: `sudo ufw allow 7880/tcp`) and of your provider.
 - Bans are not shared between machines: the server shows them and sends the
   commands you give.
 
+**Through a reverse proxy.** With nginx in front of remote viewing
+(`deploy/nginx`), the machines can use the same address and port 443, and
+port 7880 stays closed: set `<ServerAddress>https://your.name</ServerAddress>`
+(or `BANWARDEN_SERVER_ADDRESS` in `.env`). The join command then names that
+address, and the machine checks the certificate of the proxy like a browser
+does, instead of the key of the server.
+
 `banwarden server` shows whether the server is on and how many machines are
 online, `server list` lists them, `server remove <name>` removes one (it
 disconnects within a check and needs a new join command to come back),
@@ -292,6 +299,7 @@ change something need `sudo`.
 | Command | What it does |
 | --- | --- |
 | `banwarden.exe ui` | Opens the web UI in the browser |
+| `banwarden.exe update` | Installs the newest version and restarts the service. `update check` only looks; on a server, `update publish <folder>` offers a release to its machines |
 | `banwarden.exe remote` | Shows whether remote viewing is on. `remote on [port]` and `remote off` change it |
 | `banwarden.exe link` | Makes a one-time link for remote viewing. `link revoke` ends all links and sessions |
 | `banwarden.exe server` | Shows whether this computer is a server for other machines. `server on [port]`, `server off`, `server invite [address]`, `server list`, `server remove <name>` |
@@ -344,6 +352,51 @@ in `config.xml` (entries separated by `;`). An address that is banned when
 you whitelist it is unbanned. **Add your own public IP address
 before you install on a remote server, so that you cannot lock yourself out.**
 
+## Updates
+
+`banwarden update` installs the newest version and restarts the service. A
+machine takes it from the server it joined; a server, or a computer on its
+own, from the address in `<UpdateURL>` or from the one you give:
+
+```
+sudo banwarden update                              # from the joined server or <UpdateURL>
+sudo banwarden update https://your.name/update     # from a web address
+sudo banwarden update check                        # only look
+```
+
+On a server, the **Machines** page shows an **Update** button next to every
+machine (and the server itself) that runs an older program than the release
+the server offers. A machine accepts this unless its `<ServerChanges>` is
+`none`.
+
+**Offering a release.** Copy the release folder to the server and run:
+
+```
+sudo banwarden update publish <folder>
+```
+
+The server then serves it to its machines on the machine port and, with
+remote viewing on, under `/update/` of the remote address.
+
+**Updates are signed.** A release is a folder with the program for every
+system, a list with their SHA-256 (`manifest.json`) and a signature of the
+list (`manifest.sig`, Ed25519). The key that checks it is built into the
+program (`cmd/banwarden/update.pub`). A program that was not signed with the
+matching key is never installed, wherever it comes from, and neither is an
+older version. So a broken-into server or web address cannot hand out
+anything but real releases.
+
+Making releases: `make release` builds all systems into `dist/update` and
+signs them with the key in `~/.config/banwarden/update-key` (`UPDATE_KEY=...`
+for another place). Keep that file secret and keep a copy: without it no
+installed BanWarden accepts your updates any more. A new pair is made with
+`banwarden update keygen <file>`, which prints the public half for
+`update.pub`. Raise `version` in `cmd/banwarden/main.go` for every release.
+
+A version installed from a `.deb` is replaced in place (`/usr/bin/banwarden`);
+the package manager still shows the old version number. A version from the
+Microsoft Store is updated by the Store.
+
 ## Settings in a .env file
 
 Settings that belong to one computer (a port, the address of a proxy) can go
@@ -359,7 +412,7 @@ Names: `BANWARDEN_CHECK_INTERVAL`, `BANWARDEN_WEB_PORT`,
 `BANWARDEN_REMOTE_PORT`, `BANWARDEN_REMOTE_ALLOW`, `BANWARDEN_REMOTE_CHANGES`,
 `BANWARDEN_REMOTE_PROXY`, `BANWARDEN_SERVER_PORT`, `BANWARDEN_SERVER_ADDRESS`,
 `BANWARDEN_SERVER_CHANGES`,
-`BANWARDEN_DEV_MODE`. `deploy/.env.example` explains each. The service reads a
+`BANWARDEN_DEV_MODE`, `BANWARDEN_UPDATE_URL`. `deploy/.env.example` explains each. The service reads a
 change at its next check. A setting that is in `.env` cannot be changed with a
 command or in the web UI (`banwarden remote off` says so): change the file.
 Only the file is read, not the environment of the shell.

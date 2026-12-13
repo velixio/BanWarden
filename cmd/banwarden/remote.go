@@ -398,6 +398,22 @@ func (rs *remoteServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad address", http.StatusBadRequest)
 		return
 	}
+	// Machines of a server may come in here too, through the reverse proxy
+	// on the usual HTTPS port. They are not visitors: the allow list is
+	// for people, and a machine proves itself with its code or token.
+	switch {
+	case r.URL.Path == "/join" || r.URL.Path == "/agent":
+		if f := rs.ui.fleet; f != nil {
+			f.handler().ServeHTTP(w, r)
+		} else {
+			http.NotFound(w, r)
+		}
+		return
+	case strings.HasPrefix(r.URL.Path, "/update/"):
+		// signed releases for "banwarden update": public, like a download page
+		serveUpdate(rs.ui.dir, w, r)
+		return
+	}
 	// the allow list comes first, also for the sign-in
 	if rs.allow != nil && !rs.allow.Contains(ip) {
 		http.Error(w, "not allowed from this address", http.StatusForbidden)

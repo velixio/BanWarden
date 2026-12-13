@@ -3,6 +3,7 @@
 # cmd.exe or sh).
 #
 #   make build       programs for Windows, Linux and macOS (x64 and arm64) into bin/
+#   make release     the signed folder dist/update for "banwarden update" (Linux/macOS)
 #   make installers  Windows setup exe and MSI, .deb packages and the macOS zip into
 #                    dist/ (Linux only; needs nsis, wixl, dpkg-deb and zip)
 #   make install     install or update BanWarden on this computer and restart its
@@ -19,7 +20,7 @@ GOBUILD := go build -trimpath -ldflags "$(LDFLAGS)"
 TARGETS := windows-amd64 windows-arm64 linux-amd64 linux-arm64 darwin-amd64 darwin-arm64
 BUILDS  := $(addprefix build-,$(TARGETS))
 
-.PHONY: build $(BUILDS) installers install unlock test fmt-check kill clean
+.PHONY: build $(BUILDS) installers release install unlock test fmt-check kill clean
 
 build: $(BUILDS)
 
@@ -86,6 +87,15 @@ installers:
 	packaging/installer/build.sh
 	packaging/linux/build-deb.sh
 	packaging/macos/build-zip.sh
+
+# The signed release folder that "banwarden update" installs from. The key
+# that signs must be the one whose public half is cmd/banwarden/update.pub.
+UPDATE_KEY ?= $(HOME)/.config/banwarden/update-key
+release:
+	mkdir -p $(DIST)/update
+	@for t in $(TARGETS); do os=$${t%-*}; arch=$${t#*-}; ext=; [ $$os = windows ] && ext=.exe; \
+		echo "build $$t"; CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch $(GOBUILD) -o $(DIST)/update/banwarden-$$t$$ext ./cmd/banwarden || exit 1; done
+	go run ./cmd/banwarden update sign $(DIST)/update $(UPDATE_KEY)
 
 fmt-check:
 	@test -z "$$(gofmt -l .)" || { echo "gofmt needed:"; gofmt -l .; exit 1; }

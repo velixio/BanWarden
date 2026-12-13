@@ -486,7 +486,7 @@
         <div class="card localonly" style="margin-bottom:12px">
           <div class="bar"><h2>Add a machine</h2></div>
           <div class="pad steps">
-            <div><b>1</b><div>Address or name under which the machine reaches this server<br>
+            <div><b>1</b><div>Address or name under which the machine reaches this server. With a reverse proxy in front (nginx), its address with <code>https://</code>: the machine then comes in on the usual HTTPS port.<br>
               <input id="fleetHost" type="text" aria-label="Address or name of this server" autocomplete="off" spellcheck="false"></div></div>
             <div><b>2</b><div>Make a join command. It works once and must be used within 15 minutes.<br>
               <button id="fleetMake" class="primary" type="button">Create join command</button></div></div>
@@ -910,7 +910,8 @@ function renderFleet(d) {
     try { saved = localStorage.getItem("serverHost") || localStorage.getItem("remoteHost") || ""; } catch (e) {}
     // a set address first, then the name this page was opened with, then the one typed before
     const page = /^[\d.]+$|^\[|^localhost$/.test(location.hostname) ? "" : location.hostname;
-    host.value = f.address || page || saved || f.host || "";
+    // through the reverse proxy: the machines can come the same way, on the usual HTTPS port
+    host.value = f.address || (f.proxied ? "https://" + location.host : "") || page || saved || f.host || "";
   }
   $("fleetPortHint").hidden = !f.openPort;
   $("fleetPortCmd").textContent = f.openPort || "";
@@ -929,6 +930,18 @@ function renderFleet(d) {
     const name = el("td", null, el("b", { textContent: m.name }));
     if (!self && m.changes) name.title = mayText[m.changes] || "";
     const act = el("td", { className: "right" });
+    if (m.update) {
+      const u = actionButton("Update to " + m.update, "Update " + m.name + " to version " + m.update, ev => {
+        ev.stopPropagation();
+        if (!confirm("Update " + m.name + " to version " + m.update + "? Its service restarts; that takes a few seconds.")) return;
+        say("Updating " + m.name + " ...", "");
+        post("/api/fleet", self ? { action: "update-self" } : { action: "update", id: m.id }, () => {
+          say(m.name + " installed version " + m.update + " and is restarting.", "good");
+        });
+      });
+      u.classList.add("localonly", "primary");
+      act.append(u);
+    }
     if (!self) {
       const b = actionButton("Remove", "Remove " + m.name, ev => {
         ev.stopPropagation();
@@ -959,13 +972,13 @@ function renderFleet(d) {
 
 $("machineSel").onchange = () => selectMachine($("machineSel").value);
 $("fleetMake").onclick = async () => {
-  const host = $("fleetHost").value.trim().replace(/^https?:\/\//, "").replace(/[\/\s].*$/, "");
+  const typed = $("fleetHost").value.trim(), proxy = /^https:\/\//i.test(typed);
+  const host = (proxy ? "https://" : "") + typed.replace(/^https?:\/\//i, "").replace(/[\/\s].*$/, "");
   if (!host) { say("Enter the address or name of this server first.", "err"); $("fleetHost").focus(); return; }
   try { localStorage.setItem("serverHost", host); } catch (e) {}
-  const d = await post("/api/fleet", { action: "invite" }, () => {});
+  const d = await post("/api/fleet", { action: "invite", host }, () => {});
   if (!d) return;
-  const name = host.includes(":") && !host.startsWith("[") ? "[" + host + "]" : host; // IPv6
-  $("fleetCmd").value = "banwarden join https://" + name + ":" + d.port + " " + d.code;
+  $("fleetCmd").value = d.command;
   $("fleetResult").hidden = false;
   $("fleetCmd").select();
   say("Join command created. It works once, within 15 minutes.", "good");

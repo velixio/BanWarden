@@ -78,6 +78,10 @@ func usage() string {
                     of an authenticator app). Set it up in the web UI (Account), or with: admin setup.
                     admin password, admin reset-2fa, admin signout,
                     admin remove
+  NAME update       install the newest version, from the server this machine
+                    joined or from <UpdateURL>. update check only looks.
+                    On a server: update publish <folder> offers a release
+                    to its machines
 
 ` + platformUsage
 	return strings.ReplaceAll(text, "NAME", exeName)
@@ -139,6 +143,8 @@ func main() {
 		err = leaveCommand()
 	case "admin":
 		err = adminCommand(os.Args[2:])
+	case "update":
+		err = updateCommand(os.Args[2:])
 	case "version", "-v", "--version":
 		fmt.Println(version)
 	default:

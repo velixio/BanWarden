@@ -27,6 +27,7 @@ var envNames = map[string]string{
 	"BANWARDEN_SERVER_ADDRESS": "ServerAddress",
 	"BANWARDEN_SERVER_CHANGES": "ServerChanges",
 	"BANWARDEN_DEV_MODE":       "DevMode",
+	"BANWARDEN_UPDATE_URL":     "UpdateURL",
 }
 
 // EnvName returns the .env name of a Global setting, "" if it has none.

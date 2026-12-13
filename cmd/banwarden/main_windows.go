@@ -120,7 +120,7 @@ const (
 // first and repeated elevated only if Windows denies access.
 var adminCommands = map[string]bool{
 	"install": true, "uninstall": true, "remove": true, "remove-rules": true,
-	"start": true, "stop": true, "scan": true, "run": true,
+	"start": true, "stop": true, "scan": true, "run": true, "update": true,
 }
 
 // shellExecuteInfo is SHELLEXECUTEINFOW.

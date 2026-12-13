@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"banwarden/core"
 )
@@ -157,5 +158,65 @@ func TestEnvOwnedSetting(t *testing.T) {
 	}
 	if err := setGlobal(dir, "ServerPort", "7880"); err != nil {
 		t.Fatalf("a setting that is not in .env: %v", err)
+	}
+}
+
+// A machine joins and stays connected through the reverse proxy, on its
+// address and with its certificate, without the port for machines.
+func TestMachineThroughProxy(t *testing.T) {
+	s := newTestServer(t)
+	cert, _, _ := ensureCert(s.dir)
+	auth := loadRemoteAuth(s.dir)
+	rs := &remoteServer{logf: s.log.logf, proxy: true,
+		ui: &webUI{dir: s.dir, port: 7879, attempts: newAttemptLog(), hub: s.hub, auth: auth, logf: s.log.logf, remote: true, viewOnly: true, fleet: s.fleet}}
+	backend := httptest.NewUnstartedServer(rs)
+	backend.TLS = &tls.Config{Certificates: []tls.Certificate{cert}}
+	backend.StartTLS()
+	defer backend.Close()
+	target, _ := url.Parse(backend.URL)
+	front := httptest.NewTLSServer(&httputil.ReverseProxy{
+		Rewrite: func(p *httputil.ProxyRequest) {
+			p.SetURL(target)
+			p.Out.Host = p.In.Host
+			p.Out.Header.Set("X-Real-IP", "203.0.113.20")
+		},
+		Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}},
+	})
+	defer front.Close()
+	proxyRoots = front.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs
+	defer func() { proxyRoots = nil }()
+
+	secret, _ := s.fleet.newInvite(time.Now())
+	address, code := joinTarget(front.URL, defaultServerPort, secret, cert)
+	if address != front.URL || !strings.HasSuffix(code, "."+caPin) {
+		t.Fatalf("join command for a proxy: %s %s", address, code)
+	}
+	// a code with the key of the server does not fit the certificate of the proxy
+	other, _ := s.fleet.newInvite(time.Now())
+	if _, err := joinServer(newMachineDir(t), front.URL, joinCode(other, keyPin(cert)), "wrong"); err == nil {
+		t.Fatal("the certificate of the proxy passed as the key of the server")
+	}
+	dir := newMachineDir(t)
+	l, err := joinServer(dir, address, code, "behind")
+	if err != nil {
+		t.Fatalf("join through the proxy: %v", err)
+	}
+	if l.KeyPin != caPin {
+		t.Fatalf("pin %q", l.KeyPin)
+	}
+	if again, err := readServerLink(dir); err != nil || again.URL != front.URL {
+		t.Fatalf("server-link.json: %v", err)
+	}
+	startAgent(t, dir)
+	eventually(t, "the machine is online through the proxy", func() bool {
+		rows := s.fleet.rows()
+		return len(rows) == 1 && rows[0].Online && rows[0].Known
+	})
+	if !s.log.has("203.0.113.20") {
+		t.Fatalf("the log must name the machine, not the proxy: %v", s.log.lines)
+	}
+	// the release is served the same way
+	if resp, err := front.Client().Get(front.URL + "/update/manifest.json"); err != nil || resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("no release yet: %v", err)
 	}
 }
