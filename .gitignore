@@ -6,3 +6,5 @@ bin/
 *.test.exe
 /banwarden
 /banwarden.exe
+/cmd/banwarden/banwarden
+/cmd/banwarden/banwarden.exe
