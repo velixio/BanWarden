@@ -364,10 +364,10 @@ type remoteServer struct {
 // of the computer.
 func remotePage(w http.ResponseWriter, code int, title, text string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 	w.WriteHeader(code)
 	fmt.Fprintf(w, `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>BanWarden</title><style>
+<title>BanWarden</title><link rel="icon" href="data:image/svg+xml,%%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%%3E%%3Cpath d='M12 2.5 4 5.5v6c0 4.7 3.3 8.6 8 10 4.7-1.4 8-5.3 8-10v-6l-8-3Z' fill='%%23257de0'/%%3E%%3Cpath d='m8.5 12 2.5 2.5 4.5-5' stroke='%%23fff' stroke-width='2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%%3E%%3C/svg%%3E"><style>
 :root{--page:#f3f5f9;--card:#fff;--line:#e3e7ee;--text:#131a26;--muted:#5d6b82;--grid:#edf0f5;--accent:#257de0;--shadow:0 1px 2px rgba(16,24,39,.06);color-scheme:light}
 @media (prefers-color-scheme:dark){:root{--page:#0b0f17;--card:#141a25;--line:#242d3d;--text:#e8ecf3;--muted:#9aa6ba;--grid:#1e2635;--accent:#338ced;--shadow:none;color-scheme:dark}}
 *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--page);color:var(--text);
