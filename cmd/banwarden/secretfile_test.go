@@ -27,7 +27,7 @@ func TestWriteSecretFile(t *testing.T) {
 	}
 	// every file that holds a secret is written this way
 	e := newAuthEnv(t, true)
-	e.auth.startAdmin(netipMust("127.0.0.1"), time.Now())
+	e.auth.startAdmin(netipMust("127.0.0.1"), time.Now(), false)
 	newLink(e.dir, time.Now())
 	ensureCert(e.dir)
 	newFleet(e.dir, nil, &hub{}, nil).newInvite(time.Now())

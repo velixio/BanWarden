@@ -143,7 +143,7 @@ func callLocal(h http.Handler, method, path, body, cookie, from string) reply {
 }
 
 func loginBody(password, code string) string {
-	b, _ := json.Marshal(map[string]string{"password": password, "code": code})
+	b, _ := json.Marshal(map[string]string{"username": defaultUsername, "password": password, "code": code})
 	return string(b)
 }
 
@@ -193,7 +193,7 @@ func TestLoginLocal(t *testing.T) {
 	wrongPw := callLocal(h, "POST", "/api/login", loginBody("wrong password!", code), "", "")
 	wrongCode := callLocal(h, "POST", "/api/login", loginBody(testPassword, "000000"), "", "")
 	if wrongPw.code != http.StatusForbidden || wrongPw.body != wrongCode.body || wrongPw.code != wrongCode.code || wrongPw.cookie != nil ||
-		wrongPw.json["error"] != "Wrong password or code." {
+		wrongPw.json["error"] != "Wrong username, password or code." {
 		t.Fatalf("wrong sign-in: %d %s / %d %s", wrongPw.code, wrongPw.body, wrongCode.code, wrongCode.body)
 	}
 	// a wrong password did not use up the code
@@ -206,7 +206,7 @@ func TestLoginLocal(t *testing.T) {
 	if r := callLocal(h, "POST", "/api/login", loginBody(testPassword, code), "", ""); r.code != http.StatusForbidden {
 		t.Fatalf("replayed code: %d", r.code)
 	}
-	if !e.log.has("admin 127.0.0.1: signed in") || !e.log.has("admin 127.0.0.1: wrong sign-in") {
+	if !e.log.has("admin 127.0.0.1: admin signed in") || !e.log.has("admin 127.0.0.1: wrong sign-in") {
 		t.Fatalf("audit: %v", e.log.lines)
 	}
 
@@ -774,7 +774,7 @@ func TestAdminCLI(t *testing.T) {
 	// setup: a common password is refused, two different ones too (three
 	// tries), then a wrong code, then the right one
 	out.Reset()
-	err := cli(say("password1234"), say(testPassword), say("something else!"),
+	err := cli(say(""), say("password1234"), say(testPassword), say("something else!"),
 		say(testPassword), say(testPassword), say("000000"), appCode(out, clock, 0)).run("setup")
 	if err != nil {
 		t.Fatalf("setup: %v\n%s", err, out)
@@ -884,7 +884,7 @@ func TestPasswordUpgradeAtLogin(t *testing.T) {
 	e := newAuthEnv(t, true) // made with 1000 iterations
 	passwordIterations = 3000
 	defer func() { passwordIterations = 1000 }()
-	if !e.auth.admin.login(testPassword, e.code(), e.clock.now()) {
+	if !e.auth.admin.login(defaultUsername, testPassword, e.code(), e.clock.now()) {
 		t.Fatal("sign-in with an older hash")
 	}
 	acct, _ := readAccount(e.dir)
@@ -893,7 +893,7 @@ func TestPasswordUpgradeAtLogin(t *testing.T) {
 	}
 	// a wrong sign-in changes nothing
 	passwordIterations = 4000
-	if e.auth.admin.login("wrong wrong wrong", e.code(), e.clock.now()) {
+	if e.auth.admin.login(defaultUsername, "wrong wrong wrong", e.code(), e.clock.now()) {
 		t.Fatal("wrong password accepted")
 	}
 	if acct, _ := readAccount(e.dir); acct.Password.Iterations != 3000 {

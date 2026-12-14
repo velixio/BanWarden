@@ -119,7 +119,7 @@ func TestBehindProxy(t *testing.T) {
 	if r.code != 200 || r.cookie == nil || !r.cookie.Secure {
 		t.Fatalf("sign in through the proxy: %d %s", r.code, r.body)
 	}
-	if !e.log.has("admin " + visitor + ": signed in") {
+	if !e.log.has("admin " + visitor + ": admin signed in") {
 		t.Fatalf("the log must name the visitor, not the proxy: %v", e.log.lines)
 	}
 	if r := send(t, client, "GET", front.URL+"/api/status", ""); r.code != 200 || !strings.Contains(r.body, "dataDir") {

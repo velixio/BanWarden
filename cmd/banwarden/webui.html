@@ -393,12 +393,16 @@
       </div>
       <div id="acctHave" hidden>
         <div class="card" style="margin-bottom:12px">
-          <div class="bar"><h2>Admin login</h2><span class="spacer"></span><span class="tag on">Password and authenticator app</span></div>
+          <div class="bar"><h2>Admin login</h2><span class="spacer"></span><span class="tag on">Username, password and authenticator app</span></div>
           <div class="pad steps">
             <div><b>1</b><div>Every change here wants your current password, and a code of the app if the last one is older than 5 minutes.<br>
               <input id="acctPw" type="password" autocomplete="current-password" placeholder="Current password" aria-label="Current password"></div></div>
             <div><b>2</b><div>Choose what to change.
               <div class="acctgrid">
+                <div><h3>Username</h3>
+                  <p class="muted">Signed in as <b id="acctUser"></b>.</p>
+                  <input id="acctName" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="32" placeholder="New username" aria-label="New username">
+                  <button id="acctNameGo" type="button">Change username</button></div>
                 <div><h3>Password</h3>
                   <input id="acctNew1" type="password" autocomplete="new-password" placeholder="New password, at least 12 characters" aria-label="New password">
                   <input id="acctNew2" type="password" autocomplete="new-password" placeholder="The new password again" aria-label="The new password again">
@@ -1018,6 +1022,7 @@ function render(d) {
   $("tabAccountBtn").hidden = !!d.machine || (d.auth.required && !d.auth.admin);
   $("acctNone").hidden = d.auth.required;
   $("acctHave").hidden = !d.auth.admin;
+  $("acctUser").textContent = d.auth.user || "";
   const shown = tabs.find(t => t.getAttribute("aria-selected") === "true");
   if (shown) $("subtitle").textContent = subtitle(shown.dataset.sub);
   $("where").hidden = !other;
@@ -1231,6 +1236,16 @@ $("acctPwGo").onclick = async () => {
   if (!password) return;
   if (!n || n !== $("acctNew2").value) { say("The two new passwords are not the same.", "err"); return; }
   if (await post("/api/account/password", { password, new: n }, () => {})) location.reload();
+};
+$("acctNameGo").onclick = async () => {
+  const password = currentPassword(), name = $("acctName").value.trim();
+  if (!password) return;
+  if (!name) { say("Type the new username.", "err"); $("acctName").focus(); return; }
+  const d = await post("/api/account/username", { password, new: name }, () => {});
+  if (!d) return;
+  $("acctName").value = ""; $("acctPw").value = "";
+  try { localStorage.setItem("username", d.username); } catch (e) {}
+  say("The username is now " + d.username + ".", "good");
 };
 $("acctRecGo").onclick = async () => {
   const password = currentPassword();

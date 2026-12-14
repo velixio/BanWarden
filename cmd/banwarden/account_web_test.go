@@ -262,3 +262,122 @@ func TestQRCode(t *testing.T) {
 		t.Fatal("214 bytes fit")
 	}
 }
+
+// The sign-in of the page: username and password first, the code only
+// when they are right. "Remember me" keeps the session for 30 days.
+func TestLoginInTwoSteps(t *testing.T) {
+	e := newAuthEnv(t, true)
+	h := e.ui(false).handler()
+	step1 := func(user, password string, remember bool) reply {
+		b, _ := json.Marshal(map[string]any{"username": user, "password": password, "remember": remember})
+		return callLocal(h, "POST", "/api/login", string(b), "", "")
+	}
+	step2 := func(ticket, code string) reply {
+		return callLocal(h, "POST", "/api/login", body(map[string]string{"ticket": ticket, "code": code}), "", "")
+	}
+
+	// wrong username or wrong password: the same answer, no ticket, no code asked
+	a, b := step1("root", testPassword, false), step1("admin", "wrong wrong wrong", false)
+	if a.code != http.StatusForbidden || a.body != b.body || a.json["ticket"] != nil || a.json["error"] != "Wrong username or password." {
+		t.Fatalf("wrong first step: %d %s / %d %s", a.code, a.body, b.code, b.body)
+	}
+	// right ones (the username in any case): a ticket, but no session yet
+	r := step1(" Admin ", testPassword, false)
+	if r.code != 200 || r.json["needCode"] != true || r.cookie != nil {
+		t.Fatalf("first step: %d %s", r.code, r.body)
+	}
+	ticket := r.json["ticket"].(string)
+	if x := step2(ticket, "000000"); x.code != http.StatusForbidden || x.cookie != nil {
+		t.Fatalf("wrong code: %d %s", x.code, x.body)
+	}
+	if x := step2("made-up-ticket", e.code()); x.code != http.StatusUnauthorized || x.json["restart"] != true {
+		t.Fatalf("a made-up ticket: %d %s", x.code, x.body)
+	}
+	// a ticket belongs to the address that got it
+	if x := callLocal(h, "POST", "/api/login", body(map[string]string{"ticket": ticket, "code": e.code()}), "", "203.0.113.50"); x.code == 200 {
+		t.Fatal("a ticket worked from another address")
+	}
+	r = step1("admin", testPassword, false)
+	ticket = r.json["ticket"].(string)
+	ok := step2(ticket, e.code())
+	if ok.code != 200 || ok.cookie == nil || ok.cookie.MaxAge != int(adminLifetime/time.Second) {
+		t.Fatalf("second step: %d %s", ok.code, ok.body)
+	}
+	if x := step2(ticket, e.code()); x.code != http.StatusUnauthorized {
+		t.Fatalf("a ticket worked twice: %d", x.code)
+	}
+	// a ticket ends after 5 minutes and after 5 wrong codes
+	old := step1("admin", testPassword, false).json["ticket"].(string)
+	e.clock.add(ticketLifetime + time.Second)
+	if x := step2(old, e.code()); x.code != http.StatusUnauthorized {
+		t.Fatalf("an old ticket: %d", x.code)
+	}
+
+	// without "remember me" the session ends when it is not used for an hour
+	e.clock.add(adminIdle + time.Minute)
+	if x := callLocal(h, "GET", "/api/status", "", ok.cookie.Value, ""); x.code != http.StatusUnauthorized {
+		t.Fatalf("an unused session lived on: %d", x.code)
+	}
+	// with it: 30 days, used or not
+	r = step1("admin", testPassword, true)
+	kept := step2(r.json["ticket"].(string), e.code())
+	if kept.code != 200 || kept.cookie.MaxAge != int(rememberLifetime/time.Second) {
+		t.Fatalf("remember me: %d %+v", kept.code, kept.cookie)
+	}
+	e.clock.add(29 * 24 * time.Hour)
+	st := callLocal(h, "GET", "/api/status", "", kept.cookie.Value, "")
+	if st.code != 200 || st.json["auth"].(map[string]any)["user"] != "admin" {
+		t.Fatalf("after 29 days: %d", st.code)
+	}
+	// a dangerous action still wants a fresh code
+	if x := callLocal(h, "POST", "/api/account/recovery", body(map[string]string{"password": testPassword}), kept.cookie.Value, ""); x.json["needCode"] != true {
+		t.Fatalf("no code asked after 29 days: %d %s", x.code, x.body)
+	}
+	e.clock.add(2 * 24 * time.Hour)
+	if x := callLocal(h, "GET", "/api/status", "", kept.cookie.Value, ""); x.code != http.StatusUnauthorized {
+		t.Fatalf("after 31 days: %d", x.code)
+	}
+}
+
+func TestUsername(t *testing.T) {
+	e := newAuthEnv(t, false)
+	h := e.ui(false).handler()
+	if r := callLocal(h, "POST", "/api/setup/start", body(map[string]string{"username": "a b", "password": testPassword}), "", ""); r.code != http.StatusBadRequest {
+		t.Fatalf("bad username: %d", r.code)
+	}
+	start := callLocal(h, "POST", "/api/setup/start", body(map[string]string{"username": "Shimul", "password": testPassword}), "", "")
+	fin := callLocal(h, "POST", "/api/setup/finish", body(map[string]string{"token": start.json["token"].(string), "code": codeFor(t, e, start)}), "", "")
+	if fin.code != 200 {
+		t.Fatalf("setup: %d %s", fin.code, fin.body)
+	}
+	if a, _ := readAccount(e.dir); a == nil || a.Username != "shimul" {
+		t.Fatalf("stored username: %+v", a)
+	}
+	login := func(user string) reply {
+		b, _ := json.Marshal(map[string]any{"username": user, "password": testPassword})
+		return callLocal(h, "POST", "/api/login", string(b), "", "")
+	}
+	if r := login("admin"); r.code != http.StatusForbidden {
+		t.Fatalf("the default name works for another account: %d", r.code)
+	}
+	if r := login("shimul"); r.code != 200 {
+		t.Fatalf("own name: %d %s", r.code, r.body)
+	}
+	// change it on the Account page
+	e.clock.add(2 * time.Second)
+	c := fin.cookie.Value
+	if r := callLocal(h, "POST", "/api/account/username", body(map[string]string{"password": testPassword, "new": "boss"}), c, ""); r.code != 200 {
+		t.Fatalf("change: %d %s", r.code, r.body)
+	}
+	if r := login("shimul"); r.code != http.StatusForbidden {
+		t.Fatalf("the old name still works: %d", r.code)
+	}
+	if r := login("boss"); r.code != 200 {
+		t.Fatalf("new name: %d", r.code)
+	}
+	// an account of an older version has no username: "admin"
+	e2 := newAuthEnv(t, true)
+	if a, _ := readAccount(e2.dir); a.Username != "" || a.name() != defaultUsername {
+		t.Fatalf("old account: %q", a.Username)
+	}
+}

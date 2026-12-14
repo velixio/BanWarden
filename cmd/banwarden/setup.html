@@ -72,11 +72,15 @@
 
   <section id="step1">
     <h1>Set up the admin login</h1>
-    <p class="lead">The web UI then asks for a password and a code of an authenticator app on your phone (two-factor authentication).</p>
+    <p class="lead">The web UI then asks for a username, a password and a code of an authenticator app on your phone (two-factor authentication).</p>
     <form id="form1" novalidate>
       <label id="setupCodeRow" hidden>Setup code
         <input id="setupCode" type="text" autocomplete="off" spellcheck="false">
         <span class="hint">It proves that this is your server. Get it there with: <code>sudo banwarden admin code</code></span>
+      </label>
+      <label>Username
+        <input id="user" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="32" value="admin" required>
+        <span class="hint">3 to 32 letters, digits or . - _ @</span>
       </label>
       <label>New password
         <input id="pw1" type="password" autocomplete="new-password" required>
@@ -153,7 +157,7 @@ $("form1").addEventListener("submit", async ev => {
   if (needCode && !$("setupCode").value.trim()) { show("err1", "Enter the setup code."); return; }
   if (password !== $("pw2").value) { show("err1", "The two passwords are not the same."); return; }
   $("go1").disabled = true;
-  const d = await send("/api/setup/start", { setupCode: $("setupCode").value.trim(), password });
+  const d = await send("/api/setup/start", { setupCode: $("setupCode").value.trim(), username: $("user").value.trim(), password });
   $("go1").disabled = false;
   if (d.error) { show("err1", d.error); return; }
   if (!d.token) return;
@@ -177,6 +181,7 @@ $("form2").addEventListener("submit", async ev => {
   }
   if (!d.recovery) return;
   $("pw1").value = $("pw2").value = "";
+  try { localStorage.setItem("username", $("user").value.trim()); } catch (e) {}
   $("codes").replaceChildren(...d.recovery.map(c => Object.assign(document.createElement("span"), { textContent: c })));
   step(3);
 });

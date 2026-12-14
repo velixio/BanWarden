@@ -115,7 +115,7 @@ Authenticator, Microsoft Authenticator, Aegis, 1Password and others).
 
 **Set it up in the web UI**: open **Account** and choose *Set up the admin
 login* (a server without a login shows this page by itself). You type a
-password twice (at least 12 characters), scan the QR code with the app, or
+username and a password twice (at least 12 characters), scan the QR code with the app, or
 type the key shown under it, enter a code of the app to check that it works,
 and get 8 recovery codes. Write them down: each one works once instead of a
 code, for example when the phone is lost. They are not shown again.
@@ -139,14 +139,21 @@ page, and one-time links are not used any more. **A server (see below)
 needs the admin login**: until it is set up, its web UI shows only the setup
 page. The machines that connect to it are not affected.
 
+- **Signing in has two steps**: the username and the password first, and
+  only when both are right the code of the app. A wrong first step never
+  says whether the username or the password was wrong. The username is
+  `admin` unless you chose another one at the setup; change it on the
+  **Account** page. An account made by an older version has the username
+  `admin`.
 - A session lasts at most 12 hours, and ends after 60 minutes without use.
-  An open page counts as use. **Sign out** is at the bottom of the side bar;
+  An open page counts as use. With **Remember me** ticked at the sign-in,
+  the session of that browser lasts 30 days and does not end for not being
+  used; changes that need a fresh code still ask for one. **Sign out** is at the bottom of the side bar;
   **Everywhere** ends every session on every computer.
 - Creating a join command, removing a machine, turning the server on or off
   and signing out everywhere ask for a fresh code of the app (one entered
   within the last 5 minutes; the code of the sign-in counts).
-- A code works once. A wrong password or code never says which of the two
-  was wrong.
+- A code works once.
 - **Guessing is banned.** An address with 5 wrong sign-ins or codes within
   10 minutes is banned (this computer itself is only refused for a while).
   More than 20 wrong sign-ins from all addresses together within 10 minutes

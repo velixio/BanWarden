@@ -29,6 +29,7 @@ import (
 const adminFile = "admin.json"
 
 type adminAccount struct {
+	Username   string       `json:"username,omitempty"` // empty in files of older versions: "admin"
 	Password   passwordHash `json:"password"`
 	TOTPSecret string       `json:"totpSecret"` // base32
 	// LastStep is the time period of the newest code that was accepted.
@@ -39,6 +40,37 @@ type adminAccount struct {
 	// Sessions made before this time are over ("sign out everywhere").
 	SessionsValidAfter time.Time `json:"sessionsValidAfter"`
 	Created            time.Time `json:"created"`
+}
+
+const defaultUsername = "admin"
+
+// name is the username of the account.
+func (a *adminAccount) name() string {
+	if a.Username == "" {
+		return defaultUsername
+	}
+	return a.Username
+}
+
+// cleanUsername writes a typed username as it is stored and compared:
+// lower case, no spaces around it.
+func cleanUsername(s string) string { return strings.ToLower(strings.TrimSpace(s)) }
+
+// checkUsername explains what is wrong with a new username, nil if it is fine.
+func checkUsername(s string) error {
+	if len(s) < 3 || len(s) > 32 {
+		return errors.New("the username must have 3 to 32 characters")
+	}
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '.' || r == '-' || r == '_' || r == '@') {
+			return errors.New("the username may have letters, digits and . - _ @ only")
+		}
+	}
+	return nil
+}
+
+func (a *adminAccount) nameIs(typed string) bool {
+	return subtle.ConstantTimeCompare([]byte(cleanUsername(typed)), []byte(a.name())) == 1
 }
 
 func readAccount(dir string) (*adminAccount, error) {
@@ -192,7 +224,7 @@ func (s *adminStore) saveLocked(a *adminAccount) error {
 // login checks a password and a code. Both are always checked, and the
 // password check costs the same whether it is right or wrong, so the time
 // of the answer tells nothing. A used code is spent only when both are right.
-func (s *adminStore) login(password, code string, now time.Time) bool {
+func (s *adminStore) login(username, password, code string, now time.Time) bool {
 	a, _ := s.current()
 	s.slots <- struct{}{}
 	defer func() { <-s.slots }()
@@ -200,7 +232,7 @@ func (s *adminStore) login(password, code string, now time.Time) bool {
 		passwordHash{}.verify(password) // the same work
 		return false
 	}
-	pwOK := a.Password.verify(password)
+	pwOK := a.Password.verify(password) && a.nameIs(username)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -222,6 +254,28 @@ func (s *adminStore) login(password, code string, now time.Time) bool {
 	}
 	// Without saving, the code could be used again after a restart: refuse.
 	return s.saveLocked(&next) == nil
+}
+
+// checkPassword checks a username and a password, the first step of the
+// sign-in. It costs the same whether they are right or wrong.
+func (s *adminStore) checkPassword(username, password string) bool {
+	a, _ := s.current()
+	s.slots <- struct{}{}
+	defer func() { <-s.slots }()
+	if a == nil {
+		passwordHash{}.verify(password) // the same work
+		return false
+	}
+	ok := a.Password.verify(password)
+	return a.nameIs(username) && ok
+}
+
+// username returns the username of the account, "" if there is none.
+func (s *adminStore) username() string {
+	if a, _ := s.current(); a != nil {
+		return a.name()
+	}
+	return ""
 }
 
 // checkCode checks a code alone (a signed-in session confirms an action)
@@ -381,6 +435,7 @@ func (c *adminCLI) status() error {
 	switch {
 	case exists:
 		c.say("Admin login:      set up on %s, %d recovery code(s) left", a.Created.Local().Format("2006-01-02"), len(a.Recovery))
+		c.say("Username:         %s", a.name())
 		c.say("Web UI:           sign-in required (password and a code of the app), here and on the remote port")
 	case cfg.ServerPort != 0 && !cfg.DevMode:
 		c.say("Admin login:      not set up")
@@ -398,6 +453,25 @@ func (c *adminCLI) status() error {
 		c.say("Signed in:        %d session(s). End them with: %s admin signout", n, exeName)
 	}
 	return nil
+}
+
+// askUsername asks for the username; an empty answer means "admin".
+func (c *adminCLI) askUsername() (string, error) {
+	for try := 0; try < 3; try++ {
+		name, err := c.in.line(fmt.Sprintf("Username (Enter for %q): ", defaultUsername))
+		if err != nil {
+			return "", err
+		}
+		if name = cleanUsername(name); name == "" {
+			return defaultUsername, nil
+		}
+		if err := checkUsername(name); err != nil {
+			c.say("Not accepted: %v.", err)
+			continue
+		}
+		return name, nil
+	}
+	return "", errors.New("no username was set. Nothing was changed")
 }
 
 // askNewPassword asks twice, without showing what is typed.
@@ -482,6 +556,10 @@ func (c *adminCLI) setup() error {
 		c.say("authenticator app on your phone (two-factor authentication).")
 	}
 	c.say("")
+	username, err := c.askUsername()
+	if err != nil {
+		return err
+	}
 	password, err := c.askNewPassword()
 	if err != nil {
 		return err
@@ -495,7 +573,7 @@ func (c *adminCLI) setup() error {
 		return err
 	}
 	now := c.now()
-	a := &adminAccount{Password: ph, TOTPSecret: secret, LastStep: step, SessionsValidAfter: now, Created: now}
+	a := &adminAccount{Username: username, Password: ph, TOTPSecret: secret, LastStep: step, SessionsValidAfter: now, Created: now}
 	codes, err := a.newRecoveryCodes()
 	if err != nil {
 		return err
@@ -509,7 +587,7 @@ func (c *adminCLI) setup() error {
 	} else {
 		c.log("admin: the admin login was set up on the command line")
 	}
-	c.say("The admin login is set up. The web UI now asks for the password and a code,")
+	c.say("The admin login is set up. The web UI now asks for the username %q, the password and a code,", username)
 	c.say("on this computer and on the remote port. Links are not used any more.")
 	return nil
 }

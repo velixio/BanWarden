@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/netip"
@@ -35,9 +36,16 @@ import (
 // restart of the service keeps them.
 
 const (
-	localCookie    = "bw_local" // the local page; the remote port uses remoteCookie
-	adminLifetime  = 12 * time.Hour
-	adminIdle      = 60 * time.Minute
+	localCookie   = "bw_local" // the local page; the remote port uses remoteCookie
+	adminLifetime = 12 * time.Hour
+	adminIdle     = 60 * time.Minute
+	// "Remember me": the session of this browser lasts this long and does
+	// not end for not being used. Dangerous actions still ask for a code.
+	rememberLifetime = 30 * 24 * time.Hour
+	// between the password and the code of a sign-in
+	ticketLifetime = 5 * time.Minute
+	ticketTries    = 5
+	ticketMax      = 64
 	activityEvery  = time.Minute     // activity is written at most this often
 	stepUpLifetime = 5 * time.Minute // a code confirms dangerous actions this long
 	brakeLimit     = 20              // more wrong sign-ins from all addresses ...
@@ -58,6 +66,7 @@ type remoteSession struct {
 	LastSeen time.Time `json:"lastSeen,omitzero"` // updated at most once a minute
 	Verified time.Time `json:"verified,omitzero"` // the last code entered in this session
 	Addr     string    `json:"addr,omitempty"`
+	Remember bool      `json:"remember,omitempty"` // "Remember me": 30 days, no idle end
 }
 
 type remoteAuth struct {
@@ -72,7 +81,8 @@ type remoteAuth struct {
 	fails    []time.Time // wrong sign-ins of all addresses, for the brake
 	brakeEnd time.Time
 
-	pending pendingStore // authenticator secrets shown but not yet proved (account_web.go)
+	tickets map[string]*loginTicket // by hash; password right, code to come
+	pending pendingStore            // authenticator secrets shown but not yet proved (account_web.go)
 
 	// the last config.xml that could be read: a broken file must not
 	// unlock a server
@@ -120,7 +130,7 @@ func (a *remoteAuth) save(now time.Time) {
 }
 
 func adminAlive(s remoteSession, now, validAfter time.Time) bool {
-	return s.Admin && now.Before(s.Expires) && now.Sub(s.LastSeen) < adminIdle && s.Created.After(validAfter)
+	return s.Admin && now.Before(s.Expires) && (s.Remember || now.Sub(s.LastSeen) < adminIdle) && s.Created.After(validAfter)
 }
 
 // guess counts a wrong link, sign-in or code (when count is set) and
@@ -172,17 +182,75 @@ func (a *remoteAuth) braked(now time.Time) bool {
 
 // startAdmin makes a signed-in session. The code used to sign in counts as
 // the first confirmation of a dangerous action.
-func (a *remoteAuth) startAdmin(ip netip.Addr, now time.Time) (string, error) {
+func (a *remoteAuth) startAdmin(ip netip.Addr, now time.Time, remember bool) (string, error) {
 	cookie, err := newSecret(32)
 	if err != nil {
 		return "", err
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.Sessions[hashSecret(cookie)] = remoteSession{Admin: true, Created: now, Expires: now.Add(adminLifetime),
-		LastSeen: now, Verified: now, Addr: ip.String()}
+	a.Sessions[hashSecret(cookie)] = remoteSession{Admin: true, Created: now, Expires: now.Add(sessionLength(remember)),
+		LastSeen: now, Verified: now, Addr: ip.String(), Remember: remember}
 	a.save(now)
 	return cookie, nil
+}
+
+func sessionLength(remember bool) time.Duration {
+	if remember {
+		return rememberLifetime
+	}
+	return adminLifetime
+}
+
+// loginTicket stands for a username and password that were right, until
+// the code of the app follows.
+type loginTicket struct {
+	ip       netip.Addr
+	created  time.Time
+	tries    int
+	remember bool
+}
+
+func (a *remoteAuth) newTicket(ip netip.Addr, now time.Time, remember bool) (string, error) {
+	token, err := newSecret(24)
+	if err != nil {
+		return "", err
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for k, t := range a.tickets {
+		if now.Sub(t.created) >= ticketLifetime {
+			delete(a.tickets, k)
+		}
+	}
+	if len(a.tickets) >= ticketMax {
+		return "", errors.New("Too many sign-ins were started. Wait a few minutes.")
+	}
+	if a.tickets == nil {
+		a.tickets = map[string]*loginTicket{}
+	}
+	a.tickets[hashSecret(token)] = &loginTicket{ip: ip, created: now, remember: remember}
+	return token, nil
+}
+
+// useTicket checks a ticket for the second step. spend reports the result
+// of the code: a right code or the last wrong one ends the ticket.
+func (a *remoteAuth) useTicket(token string, ip netip.Addr, now time.Time) (t *loginTicket, spend func(ok bool)) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	k := hashSecret(token)
+	t = a.tickets[k]
+	if t == nil || t.ip != ip || now.Sub(t.created) >= ticketLifetime {
+		delete(a.tickets, k)
+		return nil, nil
+	}
+	return t, func(ok bool) {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if t.tries++; ok || t.tries >= ticketTries {
+			delete(a.tickets, k)
+		}
+	}
 }
 
 // adminSession checks the hash of a session cookie and counts the request
@@ -497,30 +565,70 @@ func (ui *webUI) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
+		Username string `json:"username"`
 		Password string `json:"password"`
 		Code     string `json:"code"`
+		Ticket   string `json:"ticket"`   // the second step: what the first step answered
+		Remember bool   `json:"remember"` // stay signed in on this browser for 30 days
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad request"})
 		return
 	}
-	if !auth.admin.login(body.Password, body.Code, now) {
-		ui.wrongLogin(ip, now, "wrong sign-in")
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": "Wrong password or code."})
+	remember := body.Remember
+	switch {
+	case body.Ticket != "":
+		// step 2: the code, after the username and password were right
+		t, spend := auth.useTicket(body.Ticket, ip, now)
+		if t == nil || auth.admin.validAfter().After(t.created) {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "That took too long. Sign in again.", "restart": true})
+			return
+		}
+		ok := auth.admin.checkCode(body.Code, now)
+		spend(ok)
+		if !ok {
+			ui.wrongLogin(ip, now, "wrong code at sign-in")
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "Wrong code."})
+			return
+		}
+		remember = t.remember
+	case body.Code != "":
+		// everything in one request (scripts)
+		if !auth.admin.login(body.Username, body.Password, body.Code, now) {
+			ui.wrongLogin(ip, now, "wrong sign-in")
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "Wrong username, password or code."})
+			return
+		}
+	default:
+		// step 1: username and password. The code is asked only when they are right.
+		if !auth.admin.checkPassword(body.Username, body.Password) {
+			ui.wrongLogin(ip, now, "wrong username or password")
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "Wrong username or password."})
+			return
+		}
+		ticket, err := auth.newTicket(ip, now, body.Remember)
+		if err != nil {
+			writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"needCode": true, "ticket": ticket})
 		return
 	}
-	cookie, err := auth.startAdmin(ip, now)
+	cookie, err := auth.startAdmin(ip, now, remember)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	http.SetCookie(w, &http.Cookie{Name: ui.cookieName(), Value: cookie, Path: "/", MaxAge: int(adminLifetime / time.Second),
+	http.SetCookie(w, &http.Cookie{Name: ui.cookieName(), Value: cookie, Path: "/", MaxAge: int(sessionLength(remember) / time.Second),
 		HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: r.TLS != nil})
 	where := "this computer"
 	if ui.remote {
 		where = "the remote port"
 	}
-	ui.log("admin %s: signed in on %s", ip, where)
+	if remember {
+		where += ", remembered for 30 days"
+	}
+	ui.log("admin %s: %s signed in on %s", ip, auth.admin.username(), where)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 

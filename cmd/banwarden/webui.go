@@ -204,9 +204,10 @@ type webStatus struct {
 
 // webAuth tells the page about the sign-in.
 type webAuth struct {
-	Required bool `json:"required"` // the admin login is set up: the page has "Sign out"
-	DevMode  bool `json:"devMode"`  // a server without login on purpose: the page warns
-	Admin    bool `json:"admin"`    // this page is signed in
+	Required bool   `json:"required"`       // the admin login is set up: the page has "Sign out"
+	DevMode  bool   `json:"devMode"`        // a server without login on purpose: the page warns
+	Admin    bool   `json:"admin"`          // this page is signed in
+	User     string `json:"user,omitempty"` // the username of the signed-in admin
 }
 
 // webServerLink is the server this machine joined.
@@ -357,6 +358,9 @@ func (ui *webUI) statusJSON(machine string, now time.Time, r *http.Request) (sam
 	st := ui.buildStatus(now)
 	m := ui.authStore().mode()
 	st.Auth = webAuth{Required: m.required, DevMode: m.devMode, Admin: signedIn(r)}
+	if st.Auth.Admin {
+		st.Auth.User = ui.authStore().admin.username()
+	}
 	st.ViewOnly = ui.viewOnly && !st.Auth.Admin
 	if machine != "" {
 		if st.Fleet == nil {

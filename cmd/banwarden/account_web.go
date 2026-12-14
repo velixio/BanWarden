@@ -63,6 +63,7 @@ func setupCodeOK(dir, code string, now time.Time) bool {
 // pendingSecret is an authenticator secret that was shown but not yet
 // proved with a code. Nothing is saved before that.
 type pendingSecret struct {
+	username string        // of a new account
 	password *passwordHash // set for a new account
 	session  string        // set for a new secret of an account: the session that asked
 	secret   string
@@ -227,6 +228,7 @@ func (ui *webUI) setup(w http.ResponseWriter, r *http.Request) {
 	}
 	var body struct {
 		SetupCode string `json:"setupCode"`
+		Username  string `json:"username"`
 		Password  string `json:"password"`
 		Token     string `json:"token"`
 		Code      string `json:"code"`
@@ -249,6 +251,14 @@ func (ui *webUI) setup(w http.ResponseWriter, r *http.Request) {
 			jsonError(w, http.StatusForbidden, "This setup code is not right or older than an hour. Make one on the server with: "+exeName+" admin code")
 			return
 		}
+		username := cleanUsername(body.Username)
+		if username == "" {
+			username = defaultUsername
+		}
+		if err := checkUsername(username); err != nil {
+			jsonError(w, http.StatusBadRequest, "Not accepted: "+err.Error()+".")
+			return
+		}
 		if err := checkNewPassword(body.Password); err != nil {
 			jsonError(w, http.StatusBadRequest, "Not accepted: "+err.Error()+".")
 			return
@@ -258,7 +268,7 @@ func (ui *webUI) setup(w http.ResponseWriter, r *http.Request) {
 			jsonError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		ui.startSecret(w, &pendingSecret{password: &ph}, now)
+		ui.startSecret(w, &pendingSecret{username: username, password: &ph}, now)
 	case "/api/setup/finish":
 		ps, step, ok, gone := auth.pending.prove(body.Token, body.Code, now)
 		if !ok {
@@ -269,7 +279,7 @@ func (ui *webUI) setup(w http.ResponseWriter, r *http.Request) {
 			jsonError(w, http.StatusBadRequest, "bad request")
 			return
 		}
-		a := &adminAccount{Password: *ps.password, TOTPSecret: ps.secret, LastStep: step, SessionsValidAfter: now, Created: now}
+		a := &adminAccount{Username: ps.username, Password: *ps.password, TOTPSecret: ps.secret, LastStep: step, SessionsValidAfter: now, Created: now}
 		codes, err := a.newRecoveryCodes()
 		if err == nil {
 			err = auth.admin.create(a)
@@ -281,7 +291,7 @@ func (ui *webUI) setup(w http.ResponseWriter, r *http.Request) {
 		os.Remove(filepath.Join(ui.dir, setupCodeFile))
 		ui.log("admin %s: the admin login was set up in the web UI", ip)
 		// the one who set it up is signed in
-		if cookie, err := auth.startAdmin(ip, now.Add(time.Second)); err == nil {
+		if cookie, err := auth.startAdmin(ip, now.Add(time.Second), false); err == nil {
 			http.SetCookie(w, &http.Cookie{Name: ui.cookieName(), Value: cookie, Path: "/", MaxAge: int(adminLifetime / time.Second),
 				HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: r.TLS != nil})
 		}
@@ -377,6 +387,22 @@ func (ui *webUI) account(w http.ResponseWriter, r *http.Request) {
 		ui.audit(r, "the password was changed, all sessions ended")
 		ui.endAll(w, r, now)
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	case "username":
+		name := cleanUsername(body.New)
+		if err := checkUsername(name); err != nil {
+			jsonError(w, http.StatusBadRequest, "Not accepted: "+err.Error()+".")
+			return
+		}
+		if err := auth.admin.update(body.Password, func(a *adminAccount) error {
+			a.Username = name
+			return nil
+		}); err != nil {
+			fail(err)
+			return
+		}
+		ui.audit(r, "the username was changed to %s", name)
+		ui.hub.poke()
+		writeJSON(w, http.StatusOK, map[string]string{"username": name})
 	case "recovery":
 		var codes []string
 		err := auth.admin.update(body.Password, func(a *adminAccount) (err error) {
