@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -265,5 +266,14 @@ func TestServerAnnouncesUpdate(t *testing.T) {
 	s.log.mu.Unlock()
 	if n != 1 {
 		t.Fatalf("told %d times", n)
+	}
+
+	// Update all: every machine behind, then this server; nothing here
+	// has a program for this system, so both fail and say why
+	ui := &webUI{dir: s.dir, fleet: s.fleet, hub: s.hub, attempts: newAttemptLog()}
+	out := ui.updateAll(httptest.NewRequest("POST", "/api/fleet", nil))
+	b, _ := json.Marshal(out)
+	if got := string(b); !strings.Contains(got, `"name":"web1"`) || !strings.Contains(got, `"name":"this server"`) || !strings.Contains(got, "no program for this system") || strings.Contains(got, `"self"`) {
+		t.Fatalf("update all: %s", got)
 	}
 }

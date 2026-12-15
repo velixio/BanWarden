@@ -660,6 +660,57 @@ func (ui *webUI) remoteLink(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"secret": secret, "port": cfg.RemotePort, "fingerprint": print})
 }
 
+// updateAll tells every online machine with an older program to update,
+// all at once, and waits for their answers; then it updates this server,
+// last, because the machines download from it.
+func (ui *webUI) updateAll(r *http.Request) map[string]any {
+	release := publishedManifest(ui.dir)
+	type failure struct {
+		Name  string `json:"name"`
+		Error string `json:"error"`
+	}
+	var (
+		mu      sync.Mutex
+		wg      sync.WaitGroup
+		updated = []string{}
+		failed  = []failure{}
+	)
+	for _, m := range ui.fleet.rows() {
+		if !m.Online || !allows(m.Changes, "update") || offerUpdate(release, m.Version, m.build) == "" {
+			continue
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			err := ui.fleet.command(m.ID, "update", "", 5*time.Minute)
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil {
+				failed = append(failed, failure{m.Name, strings.TrimPrefix(err.Error(), m.Name+": ")})
+				return
+			}
+			updated = append(updated, m.Name)
+		}()
+	}
+	wg.Wait()
+	out := map[string]any{"updated": updated, "failed": failed}
+	if offerUpdate(release, version, ownBuild()) != "" {
+		if v, err := updateSelf(ui.dir, ui.log); err != nil {
+			failed = append(failed, failure{"this server", err.Error()})
+			out["failed"] = failed
+		} else {
+			out["self"] = true
+			if signedIn(r) {
+				ui.audit(r, "this server was updated to %s", v)
+			}
+		}
+	}
+	if signedIn(r) && len(updated) > 0 {
+		ui.audit(r, "machines %s were told to update", strings.Join(updated, ", "))
+	}
+	return out
+}
+
 // fleetSwitch turns the server on or off, makes a join code or removes a
 // machine. The local page may do this, and a signed-in session also from
 // the remote port; a signed-in session must have entered a code a short
@@ -747,6 +798,13 @@ func (ui *webUI) fleetSwitch(w http.ResponseWriter, r *http.Request) {
 		if err = ui.fleet.command(body.ID, "update", "", 5*time.Minute); err == nil && signedIn(r) {
 			ui.audit(r, "machine %s was told to update", body.ID)
 		}
+	case "update-all":
+		if ui.fleet == nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "This computer is not a server."})
+			return
+		}
+		writeJSON(w, http.StatusOK, ui.updateAll(r))
+		return
 	case "update-self":
 		var v string
 		if v, err = updateSelf(ui.dir, ui.log); err == nil && signedIn(r) {

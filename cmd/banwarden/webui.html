@@ -485,7 +485,7 @@
       </div>
       <div id="fleetOn" hidden>
         <div class="card" style="margin-bottom:12px">
-          <div class="bar"><h2>Machines</h2><span id="cMachines" class="n"></span><span class="spacer"></span><span class="hint">click a row to show that machine</span></div>
+          <div class="bar"><h2>Machines</h2><span id="cMachines" class="n"></span><span class="spacer"></span><span class="hint">click a row to show that machine</span><button id="updateAll" class="localonly primary" hidden style="margin-left:10px">Update all</button></div>
           <div class="scroll"><table id="machines" class="tight"></table></div>
         </div>
         <div class="card localonly" style="margin-bottom:12px">
@@ -929,6 +929,20 @@ function renderFleet(d) {
   $("fleetPortCmd").textContent = f.openPort || "";
 
   $("cMachines").textContent = online + " of " + machines.length + " online";
+  const behind = [f.self, ...machines].filter(m => m && m.update);
+  const all = $("updateAll");
+  all.hidden = !behind.length;
+  all.textContent = "Update all (" + behind.length + ")";
+  all.onclick = () => {
+    if (!confirm("Update " + behind.map(m => m.name).join(", ") + "? Their services restart; that takes a few seconds.")) return;
+    say("Updating " + behind.length + (behind.length === 1 ? " computer" : " computers") + " ...", "");
+    post("/api/fleet", { action: "update-all" }, d => {
+      const failed = (d.failed || []).map(x => x.name + ": " + x.error);
+      const done = (d.updated || []).length + (d.self ? " and this server" : "");
+      if (failed.length) say("Updated " + done + ". Not updated: " + failed.join("; "), "err");
+      else say("Updated " + done + ". They are restarting.", "good");
+    });
+  };
   const num = (m, n) => el("td", { className: "num", textContent: m.known ? n : "–" });
   const row = (m, self) => {
     const state = el("td", null, el("span", { className: "tag " + (m.online ? "on" : ""), textContent: m.online ? "Online" : "Offline" }));
@@ -1158,7 +1172,7 @@ async function post(path, body, done) {
         return;
       }
       if (!r.ok) { say(d.error || "Request failed.", "err"); return; }
-      done();
+      done(d);
       return d;
     }
   } catch (e) {
