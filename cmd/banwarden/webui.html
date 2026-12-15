@@ -102,6 +102,7 @@
   dialog input[type=text] { width: 100%; height: 36px; font-family: var(--mono); font-size: 15px; letter-spacing: 0.08em; }
   dialog .err { color: var(--bad); font-weight: 600; }
   dialog .buttons { display: flex; justify-content: flex-end; gap: 8px; }
+  dialog button.risky, dialog button.risky:hover { background: var(--bad); border-color: var(--bad); color: #fff; }
   .qrbox { display: grid; place-items: center; margin: 10px 0; }
   .qrbox canvas { width: 200px; height: 200px; background: #fff; border: 1px solid var(--line); border-radius: 8px; image-rendering: pixelated; }
   .keyline { display: flex; gap: 8px; align-items: center; margin: 8px 0 12px; }
@@ -544,6 +545,14 @@
   </form>
 </dialog>
 
+<dialog id="askDialog" aria-labelledby="askTitle">
+  <form id="askForm">
+    <h2 id="askTitle"></h2>
+    <p id="askText"></p>
+    <div class="buttons"><button id="askCancel" type="button">Cancel</button><button id="askOK" class="primary" type="submit"></button></div>
+  </form>
+</dialog>
+
 <dialog id="codeDialog" aria-labelledby="codeTitle">
   <form id="codeForm">
     <h2 id="codeTitle">Confirm with a code</h2>
@@ -933,8 +942,8 @@ function renderFleet(d) {
   const all = $("updateAll");
   all.hidden = !behind.length;
   all.textContent = "Update all (" + behind.length + ")";
-  all.onclick = () => {
-    if (!confirm("Update " + behind.map(m => m.name).join(", ") + "? Their services restart; that takes a few seconds.")) return;
+  all.onclick = async () => {
+    if (!await ask("Update all?", "Update " + behind.map(m => m.name + " to " + m.update).join(", ") + ". Their services restart; that takes a few seconds.", "Update all")) return;
     say("Updating " + behind.length + (behind.length === 1 ? " computer" : " computers") + " ...", "");
     post("/api/fleet", { action: "update-all" }, d => {
       const failed = (d.failed || []).map(x => x.name + ": " + x.error);
@@ -957,9 +966,9 @@ function renderFleet(d) {
     if (!self && m.changes) name.title = mayText[m.changes] || "";
     const act = el("td", { className: "right" });
     if (m.update) {
-      const u = actionButton("Update to " + m.update, "Update " + m.name + " to version " + m.update, ev => {
+      const u = actionButton("Update to " + m.update, "Update " + m.name + " to version " + m.update, async ev => {
         ev.stopPropagation();
-        if (!confirm("Update " + m.name + " to version " + m.update + "? Its service restarts; that takes a few seconds.")) return;
+        if (!await ask("Update " + m.name + "?", "Install version " + m.update + " on " + m.name + ". Its service restarts; that takes a few seconds.", "Update")) return;
         say("Updating " + m.name + " ...", "");
         post("/api/fleet", self ? { action: "update-self" } : { action: "update", id: m.id }, () => {
           say(m.name + " installed version " + m.update + " and is restarting.", "good");
@@ -969,9 +978,9 @@ function renderFleet(d) {
       act.append(u);
     }
     if (!self) {
-      const b = actionButton("Remove", "Remove " + m.name, ev => {
+      const b = actionButton("Remove", "Remove " + m.name, async ev => {
         ev.stopPropagation();
-        if (!confirm("Remove " + m.name + "? It disconnects now and needs a new join command to come back.")) return;
+        if (!await ask("Remove " + m.name + "?", "It disconnects now and needs a new join command to come back.", "Remove", true)) return;
         post("/api/fleet", { action: "remove", id: m.id }, () => {
           say("Removed " + m.name + ". To stop it from trying again, run \"banwarden leave\" on it.", "good");
           if (machine === m.id) selectMachine("");
@@ -1182,6 +1191,25 @@ async function post(path, body, done) {
   }
 }
 
+// ask shows a question in the page instead of the browser's own box:
+// true when the person chose ok, false on Cancel or Escape. risky colours
+// the button red.
+function ask(title, text, ok, risky) {
+  const dlg = $("askDialog");
+  $("askTitle").textContent = title;
+  $("askText").textContent = text;
+  $("askOK").textContent = ok;
+  $("askOK").classList.toggle("risky", !!risky);
+  return new Promise(resolve => {
+    const finish = yes => { $("askForm").onsubmit = null; $("askCancel").onclick = null; dlg.onclose = null; if (dlg.open) dlg.close(); resolve(yes); };
+    $("askCancel").onclick = () => finish(false);
+    dlg.onclose = () => finish(false); // Escape
+    $("askForm").onsubmit = ev => { ev.preventDefault(); finish(true); };
+    dlg.showModal();
+    $("askCancel").focus(); // Enter alone does not confirm
+  });
+}
+
 // askCode shows the code dialog until a right code is entered (true) or
 // the dialog is cancelled (false).
 function askCode() {
@@ -1265,7 +1293,7 @@ $("acctNameGo").onclick = async () => {
 $("acctRecGo").onclick = async () => {
   const password = currentPassword();
   if (!password) return;
-  if (!confirm("Make new recovery codes? The old ones stop working.")) return;
+  if (!await ask("Make new recovery codes?", "The old recovery codes stop working.", "Make new codes", true)) return;
   const d = await post("/api/account/recovery", { password }, () => {});
   if (d) showCodes(d.recovery, "New recovery codes", () => { $("acctPw").value = ""; say("New recovery codes made.", "good"); });
 };
@@ -1313,8 +1341,8 @@ $("signOut").onclick = async () => {
   try { await fetch("/api/logout", { method: "POST", headers: { "X-BanWarden": "1" } }); } catch (e) {}
   location.reload();
 };
-$("signOutAll").onclick = () => {
-  if (!confirm("Sign out everywhere? Every signed-in browser, this one too, has to sign in again.")) return;
+$("signOutAll").onclick = async () => {
+  if (!await ask("Sign out everywhere?", "Every signed-in browser, this one too, has to sign in again.", "Sign out everywhere", true)) return;
   post("/api/logout-all", {}, () => location.reload());
 };
 
