@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -329,6 +330,16 @@ func publishedManifest(dir string) *updateManifest {
 		return nil
 	}
 	return m
+}
+
+// key tells releases apart: the same version can be built again.
+func (m *updateManifest) key() string {
+	names := make([]string, 0, len(m.Files))
+	for n, f := range m.Files {
+		names = append(names, n+"="+f.SHA256)
+	}
+	sort.Strings(names)
+	return m.Version + " " + strings.Join(names, " ")
 }
 
 // hasBuild reports whether a program with this SHA-256 is part of the release.

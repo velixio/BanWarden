@@ -194,6 +194,7 @@ type app struct {
 	fleet      *fleet       // machines that joined this server (fleet.go)
 	server     *http.Server // the port they connect to, nil when off
 	serverPort int          // the port it was started with
+	selfTried  string       // the release this server last tried to install on itself
 	agent      *agentLink   // the connection to a server this machine joined (agent.go)
 
 	logMu sync.Mutex
@@ -342,6 +343,28 @@ func (a *app) safeCycle() {
 	a.runCycle(time.Now())
 }
 
+// autoUpdate: a server with a newer release in its updates folder tells
+// the machines (they fetch it themselves) and installs it on itself, once
+// per release.
+func (a *app) autoUpdate() {
+	if a.server == nil {
+		return
+	}
+	release := publishedManifest(a.dir)
+	if release == nil {
+		return
+	}
+	a.fleet.offerUpdates(release)
+	if key := release.key(); key != a.selfTried && offerUpdate(release, version, ownBuild()) != "" {
+		a.selfTried = key
+		go func() {
+			if _, err := updateSelf(a.dir, a.logf); err != nil {
+				a.logf("update: version %s was not installed on this server: %v", release.Version, err)
+			}
+		}()
+	}
+}
+
 func (a *app) runCycle(now time.Time) {
 	defer a.hub.poke()
 	first := a.cycle == 0
@@ -361,6 +384,7 @@ func (a *app) runCycle(now time.Time) {
 	a.fleet.applyRequests(now)
 	a.fleet.tick(now)
 	a.agent.sync(a.stop)
+	a.autoUpdate()
 
 	// how far back each log has to be read
 	spans := core.LogSpans(a.cfg.Tasks, a.cfg.CheckInterval, a.lastSeen, a.started, now)

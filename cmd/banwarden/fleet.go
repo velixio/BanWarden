@@ -123,6 +123,8 @@ type fleetPeer struct {
 
 	mu      sync.Mutex
 	waiting map[int]chan cmdResult
+
+	offered string // the release this connection was told about, guarded by fleet.mu
 }
 
 // fleet is the server side, kept by the service. Its lock guards
@@ -760,6 +762,40 @@ func (f *fleet) tick(now time.Time) {
 	defer f.mu.Unlock()
 	if len(f.peers) > 0 && now.Sub(f.saved) >= time.Minute {
 		f.save(now)
+	}
+}
+
+// offerUpdates tells every connected machine that is older than the
+// published release, and lets the server install updates, that there is
+// one. The machine then downloads, checks and installs it by itself. Each
+// connection hears of a release once; a machine that reconnects hears again.
+func (f *fleet) offerUpdates(release *updateManifest) {
+	if f == nil || release == nil {
+		return
+	}
+	key := release.key()
+	type notice struct {
+		p       *fleetPeer
+		name, v string
+	}
+	var send []notice
+	f.mu.Lock()
+	for id, p := range f.peers {
+		m, rep := f.machine(id), f.reports[id]
+		if m == nil || rep == nil || p.offered == key || !allows(rep.changes, "update") {
+			continue
+		}
+		if v := offerUpdate(release, m.Version, rep.status.Build); v != "" {
+			p.offered = key
+			send = append(send, notice{p, m.Name, v})
+		}
+	}
+	f.mu.Unlock()
+	for _, n := range send {
+		msg, _ := json.Marshal(agentMessage{Type: "update", Version: n.v})
+		if n.p.ws.WriteText(msg) == nil {
+			f.log("server: machine %s was told that version %s is available", n.name, n.v)
+		}
 	}
 }
 

@@ -20,6 +20,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"banwarden/core"
@@ -180,6 +181,8 @@ type agentLink struct {
 	connected bool
 	cancel    context.CancelFunc
 	done      chan struct{}
+
+	updating atomic.Bool // an update the server announced is being installed
 }
 
 func (g *agentLink) log(format string, args ...any) {
@@ -337,7 +340,16 @@ func (g *agentLink) session(ctx context.Context, l *serverLink) (up bool, err er
 				return
 			}
 			var msg agentMessage
-			if json.Unmarshal(data, &msg) != nil || msg.Type != "cmd" {
+			if json.Unmarshal(data, &msg) != nil {
+				continue
+			}
+			if msg.Type == "update" {
+				// the server has a newer release: fetch it, in the
+				// background so that the connection keeps answering
+				g.updateAvailable(l.URL, msg.Version)
+				continue
+			}
+			if msg.Type != "cmd" {
 				continue
 			}
 			var ok, denied bool
@@ -488,6 +500,23 @@ func leaveCommand() error {
 		fmt.Printf("The server still lists this machine as offline until it is removed there: banwarden server remove %s\n", l.Name)
 	}
 	return nil
+}
+
+// updateAvailable installs the release the server announced, unless this
+// machine does not let the server install updates or one is running.
+func (g *agentLink) updateAvailable(server, v string) {
+	if !g.updating.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		defer g.updating.Store(false)
+		g.log("the server %s has version %s, updating", server, limitText(v, 20))
+		if ok, denied, text := g.updateFromServer(); denied {
+			g.log("update: not installed, this machine does not let the server install updates (ServerChanges in config.xml)")
+		} else if !ok {
+			g.log("update: version %s was not installed: %s", limitText(v, 20), text)
+		}
+	}()
 }
 
 // updateFromServer installs the release of the server, if this machine

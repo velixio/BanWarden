@@ -220,3 +220,44 @@ func TestInstallScripts(t *testing.T) {
 		t.Fatalf("commands: %s / %s", unix, win)
 	}
 }
+
+// A server with a newer release tells a connected machine, and the machine
+// fetches the release by itself. The release has no program for this
+// system, so nothing is installed over the test program.
+func TestServerAnnouncesUpdate(t *testing.T) {
+	release, _ := testRelease(t, "9.0.0", map[string]string{"banwarden-plan9-amd64": "other system"})
+	s := newTestServer(t)
+	mdir := newMachineDir(t)
+	if _, err := joinServer(mdir, s.url, s.code(t), "web1"); err != nil {
+		t.Fatal(err)
+	}
+	_, _, mlog := startAgent(t, mdir)
+	eventually(t, "machine online with a status", func() bool { r := s.fleet.rows(); return len(r) == 1 && r[0].Known })
+
+	s.fleet.offerUpdates(nil) // nothing published: nothing to say
+	if _, err := publish(s.dir, release); err != nil {
+		t.Fatal(err)
+	}
+	m := publishedManifest(s.dir)
+	s.fleet.offerUpdates(m)
+	eventually(t, "the machine fetched the release", func() bool {
+		return mlog.has("has version 9.0.0, updating") && mlog.has("has no program for this system")
+	})
+	if !s.log.has("machine web1 was told that version 9.0.0 is available") {
+		t.Fatal("the server must log the notice")
+	}
+
+	// once per release and connection
+	s.fleet.offerUpdates(m)
+	s.log.mu.Lock()
+	n := 0
+	for _, line := range s.log.lines {
+		if strings.Contains(line, "was told that version") {
+			n++
+		}
+	}
+	s.log.mu.Unlock()
+	if n != 1 {
+		t.Fatalf("told %d times", n)
+	}
+}

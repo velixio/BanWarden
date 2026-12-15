@@ -663,7 +663,7 @@ func (ui *webUI) remoteLink(w http.ResponseWriter, r *http.Request) {
 // fleetSwitch turns the server on or off, makes a join code or removes a
 // machine. The local page may do this, and a signed-in session also from
 // the remote port; a signed-in session must have entered a code a short
-// time ago (needCode).
+// time ago (needCode), except for updates.
 func (ui *webUI) fleetSwitch(w http.ResponseWriter, r *http.Request) {
 	if !ui.localOnly(w, r, true) {
 		return
@@ -675,7 +675,9 @@ func (ui *webUI) fleetSwitch(w http.ResponseWriter, r *http.Request) {
 	}
 	json.NewDecoder(io.LimitReader(r.Body, 1<<10)).Decode(&body)
 	switch body.Action {
-	case "on", "off", "invite", "remove", "update", "update-self":
+	case "on", "off", "invite", "remove":
+		// updates need no code: only a signed release of the same or a
+		// newer version is installed
 		if ui.needCode(w, r) {
 			return
 		}
