@@ -345,7 +345,8 @@ func (a *app) safeCycle() {
 
 // autoUpdate: a server with a newer release in its updates folder tells
 // the machines (they fetch it themselves) and installs it on itself, once
-// per release.
+// per release. Only a higher version: a package of the same version that
+// was installed by hand is not swapped for the published build.
 func (a *app) autoUpdate() {
 	if a.server == nil {
 		return
@@ -355,7 +356,7 @@ func (a *app) autoUpdate() {
 		return
 	}
 	a.fleet.offerUpdates(release)
-	if key := release.key(); key != a.selfTried && offerUpdate(release, version, ownBuild()) != "" {
+	if key := release.key(); key != a.selfTried && versionLess(version, release.Version) {
 		a.selfTried = key
 		go func() {
 			if _, err := updateSelf(a.dir, a.logf); err != nil {

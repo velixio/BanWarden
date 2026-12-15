@@ -391,16 +391,18 @@ sudo banwarden update https://your.name/update     # from a web address
 sudo banwarden update check                        # only look
 ```
 
-**Automatic.** Once a release is published on a server (below), the server
-installs it on itself within one check, and tells every connected machine
-with an older program over its connection that the release is there. The
+**Automatic.** Once a release with a higher version is published on a
+server (below), the server installs it on itself within one check, and
+tells every connected machine with a lower version over its connection that the release is there. The
 machine then downloads it from the server, checks the signature and
 installs it by itself. A machine that connects later is told when it
 connects. A machine whose `<ServerChanges>` is `none` is not told and does
 not update itself; update it with `sudo banwarden update`.
 
 The **Machines** page also shows an **Update** button next to every machine
-(and the server itself) that runs an older program, to update it right away.
+(and the server itself) that runs an older program, to update it right away;
+a rebuild of the same version is only installed this way. So raise the
+version for every release that should reach the machines by itself.
 Updates need no authenticator code: only a signed release, never an older
 version, can be installed.
 

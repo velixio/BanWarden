@@ -765,8 +765,8 @@ func (f *fleet) tick(now time.Time) {
 	}
 }
 
-// offerUpdates tells every connected machine that is older than the
-// published release, and lets the server install updates, that there is
+// offerUpdates tells every connected machine with a lower version than the
+// published release (a rebuild of the same version only with the button), and lets the server install updates, that there is
 // one. The machine then downloads, checks and installs it by itself. Each
 // connection hears of a release once; a machine that reconnects hears again.
 func (f *fleet) offerUpdates(release *updateManifest) {
@@ -785,7 +785,7 @@ func (f *fleet) offerUpdates(release *updateManifest) {
 		if m == nil || rep == nil || p.offered == key || !allows(rep.changes, "update") {
 			continue
 		}
-		if v := offerUpdate(release, m.Version, rep.status.Build); v != "" {
+		if v := offerUpdate(release, m.Version, rep.status.Build); v != "" && versionLess(m.Version, v) {
 			p.offered = key
 			send = append(send, notice{p, m.Name, v})
 		}

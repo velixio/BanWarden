@@ -239,6 +239,12 @@ func TestServerAnnouncesUpdate(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := publishedManifest(s.dir)
+	same := *m
+	same.Version = version // a rebuild of the same version: only with the button
+	s.fleet.offerUpdates(&same)
+	if s.log.has("was told") {
+		t.Fatal("a machine was told about a rebuild of its own version")
+	}
 	s.fleet.offerUpdates(m)
 	eventually(t, "the machine fetched the release", func() bool {
 		return mlog.has("has version 9.0.0, updating") && mlog.has("has no program for this system")
