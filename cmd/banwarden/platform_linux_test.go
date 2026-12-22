@@ -543,6 +543,8 @@ func TestUnitFile(t *testing.T) {
 	for exe, want := range map[string]string{
 		"/usr/bin/banwarden":           `ExecStart="/usr/bin/banwarden" run`,
 		"/opt/Ban Warden/bin/ban ward": `ExecStart="/opt/Ban Warden/bin/ban ward" run`,
+		// % starts a specifier for systemd, also inside quotes
+		"/opt/100%h/banwarden": `ExecStart="/opt/100%%h/banwarden" run`,
 	} {
 		var start []string
 		sections := map[string][]string{}

@@ -131,6 +131,7 @@ func removeAllRules() {
 // ---------------------------------------------------------------- service
 
 func unitFile(exe string) string {
+	exe = strings.ReplaceAll(exe, "%", "%%") // systemd replaces %h and the like
 	return `[Unit]
 Description=BanWarden brute force protection
 Documentation=https://github.com/velixio/BanWarden
