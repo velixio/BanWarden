@@ -15,6 +15,7 @@ func TestNftablesSync(t *testing.T) {
 	if os.Getenv("BANWARDEN_INTEGRATION") != "1" {
 		t.Skip("set BANWARDEN_INTEGRATION=1 to run (needs root and nft)")
 	}
+	t.Setenv("PATH", realPath) // the other tests cannot reach the real nft
 	t.Cleanup(removeAllRules)
 	list := func() string {
 		out, err := run("", "nft", "list", "table", "inet", "banwarden")

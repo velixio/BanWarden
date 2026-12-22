@@ -21,11 +21,15 @@ const (
 	ioctlSetTermios = unix.TCSETS
 )
 
-const (
+// variables, so that the tests can point them at a temporary folder
+var (
 	dataDirPath = "/var/lib/banwarden"
-	unitName    = "banwarden.service"
 	unitPath    = "/etc/systemd/system/" + unitName
-	nftTable    = "inet banwarden"
+)
+
+const (
+	unitName = "banwarden.service"
+	nftTable = "inet banwarden"
 
 	platformUsage = `Rules and the whitelist are in /var/lib/banwarden/config.xml, which is
 reloaded automatically when you save it. Activity is written to
