@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // DefaultConfigXML is the rule set shipped with EvlWatcher 2.1.62 (MIT licence).
@@ -37,6 +38,9 @@ const (
 	DefaultSlowEventAge     = 3600
 )
 
+// maxStrikeExpiryDays keeps the setting far below what a time.Duration holds.
+const maxStrikeExpiryDays = 36500
+
 // Task is one detection rule: which logs to read and how to find an attacker IP.
 type Task struct {
 	Name          string
@@ -61,6 +65,10 @@ type Config struct {
 	LogLevel      string
 	CheckInterval int // seconds between scans
 	WebPort       int // port of the web UI on 127.0.0.1, 0 = off
+	// StrikeExpiry is the time after the end of the last temporary ban at
+	// which the strikes of an address are forgotten (<StrikeExpiryDays>),
+	// 0 = never.
+	StrikeExpiry time.Duration
 	// Remote viewing: the web UI over HTTPS for other computers, behind a
 	// link made with "banwarden link". Off unless RemotePort is set.
 	RemotePort         int
@@ -105,6 +113,7 @@ type xmlConfig struct {
 		WebPort       string `xml:"WebPort"`
 		SlowTrigger   string `xml:"SlowTriggerCount"`
 		SlowEventAge  string `xml:"SlowEventAge"`
+		StrikeExpiry  string `xml:"StrikeExpiryDays"`
 		RemotePort    string `xml:"RemotePort"`
 		RemoteAllow   string `xml:"RemoteAllow"`
 		RemoteChanges string `xml:"RemoteChanges"`
@@ -154,6 +163,14 @@ func ParseConfig(data []byte) (*Config, error) {
 	}
 	if c.CheckInterval < 5 {
 		c.CheckInterval = 5
+	}
+	if s := strings.TrimSpace(x.Global.StrikeExpiry); s != "" {
+		days, err := strconv.Atoi(s)
+		if err != nil || days < 0 || days > maxStrikeExpiryDays {
+			c.Warnings = append(c.Warnings, fmt.Sprintf("StrikeExpiryDays must be a whole number of days between 0 and %d, strikes never expire", maxStrikeExpiryDays))
+			days = 0
+		}
+		c.StrikeExpiry = time.Duration(days) * 24 * time.Hour
 	}
 
 	c.RemotePort = atoiDefault(x.Global.RemotePort, 0)

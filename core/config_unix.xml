@@ -11,6 +11,10 @@
 		     0 turns it off. A rule can have its own <SlowTriggerCount>. -->
 		<SlowTriggerCount>10</SlowTriggerCount>
 		<SlowEventAge>3600</SlowEventAge>
+		<!-- an address that gets no new temporary ban for this many days starts again at zero: its earlier bans no longer
+		     count for the PermaBanCount of a rule. The days count from the end of its last temporary ban.
+		     Permanent bans stay. 0 = never, earlier bans always count. -->
+		<StrikeExpiryDays>0</StrikeExpiryDays>
 
 		<!-- remote viewing: the web UI over HTTPS for other computers. 0 = off. Turn it on with "banwarden remote on",
 		     then make a link with "banwarden link". The link works once, a session lasts 12 hours.

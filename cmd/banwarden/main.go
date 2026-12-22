@@ -263,6 +263,7 @@ func (a *app) loadConfig() error {
 	}
 	a.cfg = cfg
 	a.eng.Whitelist = cfg.Whitelist
+	a.eng.StrikeExpiry = cfg.StrikeExpiry
 	active := 0
 	for _, t := range cfg.Tasks {
 		if t.Active {

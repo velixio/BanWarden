@@ -460,6 +460,13 @@ Each rule counts matching events per IP address. The default is 5 failed attempt
 within 120 seconds, which gives a 1 hour ban. The third ban of the same address
 is permanent.
 
+Earlier bans count forever by default, also when years lie between them. To
+change that, set `<StrikeExpiryDays>` in the `Global` part of `config.xml`:
+with `90`, an address that gets no new ban for 90 days after its last
+temporary ban ended starts again at zero. Permanent bans stay. `0` means
+never. For bans from before the update to a version with this setting, the
+days start when you turn it on.
+
 Many attacks stay below that on purpose: hundreds of addresses take turns
 and each one tries only once every minute or two. For these there is a
 second, slow limit: 10 failed attempts within one hour also give a ban.

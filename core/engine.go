@@ -31,10 +31,16 @@ type PermaBan struct {
 
 // State is everything that survives a restart. It is stored as state.json.
 type State struct {
-	Temp      map[netip.Addr]TempBan   `json:"temporary_bans"`
-	Perma     map[netip.Addr]PermaBan  `json:"permanent_bans"`
-	Strikes   map[netip.Addr]int       `json:"strikes"`
-	Forgotten map[netip.Addr]time.Time `json:"forgotten"`
+	Temp    map[netip.Addr]TempBan  `json:"temporary_bans"`
+	Perma   map[netip.Addr]PermaBan `json:"permanent_bans"`
+	Strikes map[netip.Addr]int      `json:"strikes"`
+	// StrikeTimes holds per address when the temporary ban of its last strike
+	// ends, or when it was really lifted if that was later; StrikeExpiry
+	// counts from there. It is kept apart from Strikes so that older versions
+	// can still read the file. A strike without a time comes from such a
+	// version.
+	StrikeTimes map[netip.Addr]time.Time `json:"strike_times"`
+	Forgotten   map[netip.Addr]time.Time `json:"forgotten"`
 	// ConfigBans remembers which config.xml Banlist entries were already
 	// imported, so that an unban is not undone by the next config reload.
 	ConfigBans map[netip.Addr]bool `json:"config_bans_imported"`
@@ -42,11 +48,12 @@ type State struct {
 
 func newState() *State {
 	return &State{
-		Temp:       map[netip.Addr]TempBan{},
-		Perma:      map[netip.Addr]PermaBan{},
-		Strikes:    map[netip.Addr]int{},
-		Forgotten:  map[netip.Addr]time.Time{},
-		ConfigBans: map[netip.Addr]bool{},
+		Temp:        map[netip.Addr]TempBan{},
+		Perma:       map[netip.Addr]PermaBan{},
+		Strikes:     map[netip.Addr]int{},
+		StrikeTimes: map[netip.Addr]time.Time{},
+		Forgotten:   map[netip.Addr]time.Time{},
+		ConfigBans:  map[netip.Addr]bool{},
 	}
 }
 
@@ -54,8 +61,11 @@ func newState() *State {
 type Engine struct {
 	State     *State
 	Whitelist *Whitelist
-	Logf      func(format string, args ...any)
-	dirty     bool
+	// StrikeExpiry is the time after the end of the last temporary ban at
+	// which the strikes of an address are forgotten, 0 = never.
+	StrikeExpiry time.Duration
+	Logf         func(format string, args ...any)
+	dirty        bool
 }
 
 // NewEngine creates an engine with an empty state.
@@ -89,6 +99,9 @@ func (e *Engine) LoadState(path string) error {
 	}
 	if s.Strikes == nil {
 		s.Strikes = fresh.Strikes
+	}
+	if s.StrikeTimes == nil {
+		s.StrikeTimes = fresh.StrikeTimes
 	}
 	if s.Forgotten == nil {
 		s.Forgotten = fresh.Forgotten
@@ -130,6 +143,7 @@ func (e *Engine) ImportConfigBans(ips []netip.Addr, now time.Time) {
 		e.dirty = true
 		if _, ok := e.State.Perma[ip]; !ok {
 			e.State.Perma[ip] = PermaBan{Since: now, Reason: "config.xml"}
+			e.forgetStrikes(ip)
 		}
 	}
 }
@@ -182,29 +196,79 @@ func (e *Engine) decide(t *Task, hits map[netip.Addr][]time.Time, trigger int, n
 		if _, ok := e.State.Temp[ip]; ok {
 			continue
 		}
+		// Expire runs after the rules, and not at all while the service is
+		// stopped, so old strikes can still be here
+		e.expireStrikes(ip, now)
 		e.State.Strikes[ip]++
 		strikes := e.State.Strikes[ip]
 		e.dirty = true
 		if t.PermaBanCount >= 0 && strikes >= t.PermaBanCount {
 			e.State.Perma[ip] = PermaBan{Since: now, Reason: t.Name}
-			delete(e.State.Strikes, ip)
+			e.forgetStrikes(ip)
 			e.Logf("BAN permanent %s (rule %s, %d hits%s, strike %d)", ip, t.Name, n, note, strikes)
 			continue
 		}
 		until := now.Add(time.Duration(t.LockTime) * time.Second)
 		e.State.Temp[ip] = TempBan{Until: until, Rule: t.Name}
+		e.State.StrikeTimes[ip] = until.Round(0) // wall clock, also right after a sleep
 		e.Logf("BAN temporary %s until %s (rule %s, %d hits%s, strike %d)",
 			ip, until.Format("15:04:05"), t.Name, n, note, strikes)
 	}
 }
 
-// Expire lifts temporary bans that ran out.
+// forgetStrikes removes everything that is stored about the strikes of an address.
+func (e *Engine) forgetStrikes(ip netip.Addr) {
+	delete(e.State.Strikes, ip)
+	delete(e.State.StrikeTimes, ip)
+}
+
+// expireStrikes forgets the strikes of an address when its last temporary ban
+// ended at least StrikeExpiry ago. While a ban runs it does nothing.
+func (e *Engine) expireStrikes(ip netip.Addr, now time.Time) {
+	if e.StrikeExpiry <= 0 || e.State.Strikes[ip] == 0 {
+		return
+	}
+	if _, banned := e.State.Temp[ip]; banned {
+		return
+	}
+	last, ok := e.State.StrikeTimes[ip]
+	if !ok {
+		// written by an older version, and the end of the last ban is not
+		// known any more: the time starts now
+		e.State.StrikeTimes[ip] = now.Round(0)
+		e.dirty = true
+		return
+	}
+	if now.Before(last.Add(e.StrikeExpiry)) {
+		return
+	}
+	e.forgetStrikes(ip)
+	e.dirty = true
+	e.Logf("strikes of %s forgotten (no new ban for %d days after the last one ended)", ip, int(e.StrikeExpiry/(24*time.Hour)))
+}
+
+// Expire lifts temporary bans that ran out and forgets old strikes.
 func (e *Engine) Expire(now time.Time) {
 	for ip, b := range e.State.Temp {
 		if !now.Before(b.Until) {
 			delete(e.State.Temp, ip)
+			// The ban can end late: the firewall keeps it while the service
+			// is stopped or the computer sleeps. Its strikes must not expire
+			// together with it. Compared and stored as wall clock time.
+			if lifted := now.Round(0); e.State.Strikes[ip] > 0 && lifted.After(e.State.StrikeTimes[ip]) {
+				e.State.StrikeTimes[ip] = lifted
+			}
 			e.dirty = true
 			e.Logf("UNBAN %s (temporary ban expired)", ip)
+		}
+	}
+	for ip := range e.State.Strikes {
+		e.expireStrikes(ip, now)
+	}
+	for ip := range e.State.StrikeTimes {
+		if _, ok := e.State.Strikes[ip]; !ok {
+			delete(e.State.StrikeTimes, ip)
+			e.dirty = true
 		}
 	}
 	for ip, at := range e.State.Forgotten {
@@ -218,6 +282,7 @@ func (e *Engine) Expire(now time.Time) {
 // Ban adds a permanent ban by hand.
 func (e *Engine) Ban(ip netip.Addr, now time.Time) {
 	delete(e.State.Temp, ip)
+	e.forgetStrikes(ip) // only an unban ends the ban, and that clears them too
 	e.State.Perma[ip] = PermaBan{Since: now, Reason: "manual"}
 	e.dirty = true
 	e.Logf("BAN permanent %s (manual)", ip)
@@ -227,7 +292,7 @@ func (e *Engine) Ban(ip netip.Addr, now time.Time) {
 func (e *Engine) Unban(ip netip.Addr, now time.Time) {
 	delete(e.State.Temp, ip)
 	delete(e.State.Perma, ip)
-	delete(e.State.Strikes, ip)
+	e.forgetStrikes(ip)
 	e.State.Forgotten[ip] = now
 	e.dirty = true
 	e.Logf("UNBAN %s (manual)", ip)
