@@ -315,3 +315,40 @@ func TestConfigBanlistAddresses(t *testing.T) {
 		t.Fatalf("got %v, want %v", cfg.Banlist, want)
 	}
 }
+
+// Whitelist and RemoteAllow read their entries the same way: one complete
+// address counts in its plain form, anything else as it is written.
+func TestAddressListEntries(t *testing.T) {
+	samples := []string{"0.0.0.1", "1.2.3.4", "10.1.2.3", "203.0.113.7", "255.255.255.255",
+		"::", "::1", "::a:b", "fe80::1", "fe80::2", "2001:db8::1", "2001:db8::a:b"}
+	for entry, want := range map[string]string{ // the only sample it covers
+		"fe80::1%eth0":      "fe80::1",
+		"FE80:0::1":         "fe80::1",
+		"::ffff:10.1.2.3":   "10.1.2.3",
+		"10.1.2.3":          "10.1.2.3",
+		"::ffff:0:0/96":     "",
+		"::ffff:1.2.3.4/96": "",
+		"*%eth0:1":          "",
+		"*%:":               "",
+		"?*%a:b":            "",
+		"*:*%eth0":          "",
+		"fe80::*%eth0":      "",
+	} {
+		cfg, err := ParseConfig([]byte("<Config><Global><WhiteList>" + entry + "</WhiteList><RemoteAllow>" + entry + "</RemoteAllow></Global></Config>"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Whitelist == nil || cfg.RemoteAllow == nil {
+			t.Fatalf("%s: a list is missing, that would allow every address", entry)
+		}
+		for _, s := range samples {
+			ip := netip.MustParseAddr(s)
+			if got := cfg.Whitelist.Contains(ip); got != (s == want) {
+				t.Errorf("whitelist %s, address %s: %v", entry, s, got)
+			}
+			if got := cfg.RemoteAllow.Contains(ip); got != (s == want) {
+				t.Errorf("RemoteAllow %s, address %s: %v", entry, s, got)
+			}
+		}
+	}
+}

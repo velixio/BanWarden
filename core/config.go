@@ -267,7 +267,7 @@ func ParseConfig(data []byte) (*Config, error) {
 			c.Warnings = append(c.Warnings, "ban list entry ignored: "+s)
 			continue
 		}
-		c.Banlist = append(c.Banlist, ip.Unmap().WithZone(""))
+		c.Banlist = append(c.Banlist, plainAddr(ip))
 	}
 
 	slowCount := atoiDefault(x.Global.SlowTrigger, DefaultSlowTriggerCount)
@@ -391,7 +391,13 @@ func NewWhitelist(entries []string) (*Whitelist, []string) {
 			w.prefixes = append(w.prefixes, p.Masked())
 			continue
 		}
-		expr := regexp.QuoteMeta(e)
+		// One complete address is compared in its plain form. Everything
+		// else is a pattern and is taken as it is written.
+		pattern := e
+		if ip, err := netip.ParseAddr(e); err == nil {
+			pattern = plainAddr(ip).String()
+		}
+		expr := regexp.QuoteMeta(pattern)
 		expr = strings.ReplaceAll(expr, `\*`, ".*")
 		expr = strings.ReplaceAll(expr, `\?`, ".")
 		re, err := regexp.Compile("^" + expr + "$")

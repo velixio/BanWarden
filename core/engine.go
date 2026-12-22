@@ -109,8 +109,75 @@ func (e *Engine) LoadState(path string) error {
 	if s.ConfigBans == nil {
 		s.ConfigBans = fresh.ConfigBans
 	}
+	if s.plainAddrs() {
+		e.dirty = true
+	}
 	e.State = s
 	return nil
+}
+
+// plainAddr returns the address as it is used for bans: without a zone
+// (fe80::1%eth0), which no firewall rule can hold, and IPv4 as IPv4.
+func plainAddr(ip netip.Addr) netip.Addr { return ip.Unmap().WithZone("") }
+
+// plainAddrs replaces addresses that an older version stored in another form
+// and reports whether there were any. When the plain address is in the state
+// as well, the two are merged: the later end and the higher strike count win,
+// a permanent ban keeps its first date, and a permanent ban replaces a
+// temporary one together with the strikes.
+func (s *State) plainAddrs() bool {
+	changed := map[netip.Addr]bool{}
+	later := func(a, b time.Time) time.Time {
+		if b.After(a) {
+			return b
+		}
+		return a
+	}
+	mergePlain(s.Temp, changed, func(a, b TempBan) TempBan {
+		if b.Until.After(a.Until) {
+			return b
+		}
+		return a
+	})
+	mergePlain(s.Perma, changed, func(a, b PermaBan) PermaBan {
+		if b.Since.Before(a.Since) {
+			return b
+		}
+		return a
+	})
+	mergePlain(s.Strikes, changed, func(a, b int) int { return max(a, b) })
+	mergePlain(s.StrikeTimes, changed, later)
+	mergePlain(s.Forgotten, changed, later)
+	mergePlain(s.ConfigBans, changed, func(a, b bool) bool { return a || b })
+	for ip := range changed {
+		if _, ok := s.Perma[ip]; ok {
+			delete(s.Temp, ip)
+			delete(s.Strikes, ip)
+			delete(s.StrikeTimes, ip)
+		}
+	}
+	return len(changed) > 0
+}
+
+// mergePlain gives every entry of m its plain address and notes in changed
+// which ones were moved. On a tie the entry that sorts first stays.
+func mergePlain[V any](m map[netip.Addr]V, changed map[netip.Addr]bool, merge func(a, b V) V) {
+	var move []netip.Addr
+	for ip := range m {
+		if ip != plainAddr(ip) {
+			move = append(move, ip)
+		}
+	}
+	sort.Slice(move, func(i, j int) bool { return move[i].Less(move[j]) })
+	for _, ip := range move {
+		plain, v := plainAddr(ip), m[ip]
+		delete(m, ip)
+		if old, ok := m[plain]; ok {
+			v = merge(old, v)
+		}
+		m[plain] = v
+		changed[plain] = true
+	}
 }
 
 // SaveState writes state.json if something changed since the last save.
@@ -136,6 +203,7 @@ func (e *Engine) SaveState(path string) error {
 // ImportConfigBans adds the Banlist of config.xml to the permanent bans, once per address.
 func (e *Engine) ImportConfigBans(ips []netip.Addr, now time.Time) {
 	for _, ip := range ips {
+		ip = plainAddr(ip)
 		if e.State.ConfigBans[ip] {
 			continue
 		}
@@ -281,6 +349,7 @@ func (e *Engine) Expire(now time.Time) {
 
 // Ban adds a permanent ban by hand.
 func (e *Engine) Ban(ip netip.Addr, now time.Time) {
+	ip = plainAddr(ip)
 	delete(e.State.Temp, ip)
 	e.forgetStrikes(ip) // only an unban ends the ban, and that clears them too
 	e.State.Perma[ip] = PermaBan{Since: now, Reason: "manual"}
@@ -290,6 +359,7 @@ func (e *Engine) Ban(ip netip.Addr, now time.Time) {
 
 // Unban removes every ban of the address and ignores its past events.
 func (e *Engine) Unban(ip netip.Addr, now time.Time) {
+	ip = plainAddr(ip)
 	delete(e.State.Temp, ip)
 	delete(e.State.Perma, ip)
 	e.forgetStrikes(ip)
