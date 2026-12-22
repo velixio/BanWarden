@@ -146,6 +146,8 @@ type firewall struct {
 func (f *firewall) sync(ips []netip.Addr, force bool) (changed bool, err error) {
 	var v4, v6 []string
 	for _, ip := range ips {
+		// one address with a zone (fe80::1%eth0) makes nft refuse all bans
+		ip = ip.Unmap().WithZone("")
 		if ip.Is4() {
 			v4 = append(v4, ip.String())
 		} else {

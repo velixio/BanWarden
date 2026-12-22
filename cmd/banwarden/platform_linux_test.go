@@ -248,6 +248,20 @@ func TestFirewallWithoutNft(t *testing.T) {
 	}
 }
 
+// One address that nft cannot read would make it refuse the whole script,
+// and then no ban at all is applied.
+func TestFirewallSyncNormalisesAddresses(t *testing.T) {
+	s := newSandbox(t)
+	s.fakeNft()
+	var fw firewall
+	if _, err := fw.sync(testAddrs("::ffff:203.0.113.7", "fe80::1%eth0"), false); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := s.read("nft.in"), nftScript([]string{"203.0.113.7"}, []string{"fe80::1"}); got != want {
+		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
 func TestRemoveAllRules(t *testing.T) {
 	s := newSandbox(t)
 	s.fakeNft()

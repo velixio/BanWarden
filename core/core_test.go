@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/netip"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -299,5 +300,18 @@ func TestWhitelistEdit(t *testing.T) {
 		if c, _ := ParseConfig(out); len(c.WhitelistEntries) != 1 || !c.Whitelist.Contains(netip.MustParseAddr("203.0.113.5")) {
 			t.Fatalf("%q -> %s", src, out)
 		}
+	}
+}
+
+// The zone (%eth0) has no meaning in a firewall rule: nft refuses it together
+// with all other bans, and an unban (without the zone) would not find it.
+func TestConfigBanlistAddresses(t *testing.T) {
+	cfg, err := ParseConfig([]byte(`<Config><Global><Banlist>203.0.113.7; ::ffff:203.0.113.8; fe80::1%eth0; nonsense</Banlist></Global></Config>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []netip.Addr{netip.MustParseAddr("203.0.113.7"), netip.MustParseAddr("203.0.113.8"), netip.MustParseAddr("fe80::1")}
+	if !slices.Equal(cfg.Banlist, want) {
+		t.Fatalf("got %v, want %v", cfg.Banlist, want)
 	}
 }

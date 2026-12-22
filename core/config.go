@@ -267,7 +267,7 @@ func ParseConfig(data []byte) (*Config, error) {
 			c.Warnings = append(c.Warnings, "ban list entry ignored: "+s)
 			continue
 		}
-		c.Banlist = append(c.Banlist, ip.Unmap())
+		c.Banlist = append(c.Banlist, ip.Unmap().WithZone(""))
 	}
 
 	slowCount := atoiDefault(x.Global.SlowTrigger, DefaultSlowTriggerCount)
