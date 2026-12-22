@@ -79,14 +79,23 @@ jobs:
       # create one; the test then runs in the runner itself, which is safe:
       # it only blocks documentation addresses (203.0.113.x) in its own
       # table and deletes that table again.
+      # Only the tests that do more as root: the others ran in "Unit tests",
+      # and the web tests need the loopback interface, which is down in a new
+      # namespace.
       - name: Real nftables firewall (Linux)
         run: |
           go test -c -o banwarden-linux.test ./cmd/banwarden
+          names="TestNftablesSync TestInstallAndUninstall TestDataFolder TestJournalWithoutPermission TestOpenBrowserWithoutDesktop"
+          for n in $names; do
+            ./banwarden-linux.test -test.list "^$n\$" | grep -x "$n" >/dev/null \
+              || { echo "::error::The test $n does not exist any more, update the list in this step."; exit 1; }
+          done
+          tests="^($(echo $names | tr ' ' '|'))\$"
           run="sudo -n env PATH=$PATH:/usr/sbin BANWARDEN_INTEGRATION=1"
           if sudo -n unshare -n true 2>/dev/null; then
-            $run unshare -n ./banwarden-linux.test -test.v
+            $run unshare -n ./banwarden-linux.test -test.v -test.run "$tests"
           elif sudo -n env PATH=$PATH:/usr/sbin nft list tables >/dev/null 2>&1; then
-            $run ./banwarden-linux.test -test.v
+            $run ./banwarden-linux.test -test.v -test.run "$tests"
           else
             echo "::warning::This runner may not use nftables (no NET_ADMIN), the Linux firewall test was skipped."
           fi
